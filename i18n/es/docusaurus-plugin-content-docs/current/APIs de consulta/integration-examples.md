@@ -10,7 +10,7 @@ title: Ejemplos de integracion
 ```javascript
 async function consultarEnvio(folio) {
   const response = await fetch(
-    `https://bamboonetapi.ddns.net/api/envios/${encodeURIComponent(folio)}`,
+    `https://orders-bamboonetapi.ddns.net/api/envios/${encodeURIComponent(folio)}`,
     {
       method: 'GET',
       headers: {
@@ -95,7 +95,7 @@ No encontramos informacion para ese folio. Revisa que este escrito correctamente
 ```javascript
 async function consultarVenta(folio) {
   const response = await fetch(
-    `https://bamboonetapi.ddns.net/api/sales/${encodeURIComponent(folio)}`,
+    `https://orders-bamboonetapi.ddns.net/api/sales/${encodeURIComponent(folio)}`,
     {
       method: 'GET',
       headers: {
@@ -142,7 +142,7 @@ async function listarVentas({ startDate, endDate, page = 1, pageSize = 50 }) {
   const query = new URLSearchParams({ startDate, endDate, page, pageSize });
 
   const response = await fetch(
-    `https://bamboonetapi.ddns.net/api/sales?${query}`,
+    `https://orders-bamboonetapi.ddns.net/api/sales?${query}`,
     {
       method: 'GET',
       headers: {

@@ -32,7 +32,7 @@ Estas APIs permiten consultar informacion de BambooERP sin entrar al sistema int
 ## Base URL
 
 ```text
-https://bamboonetapi.ddns.net/api/
+https://orders-bamboonetapi.ddns.net/api/
 ```
 
 ## Formato general

@@ -10,7 +10,7 @@ title: Endpoints
 Obtiene la informacion general de un pedido.
 
 ```http
-GET https://bamboonetapi.ddns.net/api/pedidos/{folio}
+GET https://orders-bamboonetapi.ddns.net/api/pedidos/{folio}
 ```
 
 | Parametro | Tipo | Requerido | Descripcion |
@@ -35,7 +35,7 @@ GET https://bamboonetapi.ddns.net/api/pedidos/{folio}
 Obtiene el avance actual del pedido.
 
 ```http
-GET https://bamboonetapi.ddns.net/api/pedidos/{folio}/estatus
+GET https://orders-bamboonetapi.ddns.net/api/pedidos/{folio}/estatus
 ```
 
 | Parametro | Tipo | Requerido | Descripcion |
@@ -55,7 +55,7 @@ GET https://bamboonetapi.ddns.net/api/pedidos/{folio}/estatus
 Obtiene la informacion de envio asociada a un folio de pedido. Un mismo folio puede dividirse en mas de un pedido interno, por eso la respuesta es un arreglo agrupado por `pedidoId`.
 
 ```http
-GET https://bamboonetapi.ddns.net/api/envios/{folio}
+GET https://orders-bamboonetapi.ddns.net/api/envios/{folio}
 ```
 
 | Parametro | Tipo | Requerido | Descripcion |
@@ -124,7 +124,7 @@ Debido al proceso operativo, una paqueteria puede estar disponible antes de que 
 Obtiene precios por codigo interno o SKU.
 
 ```http
-GET https://bamboonetapi.ddns.net/api/precios/productos/{identificador}
+GET https://orders-bamboonetapi.ddns.net/api/precios/productos/{identificador}
 ```
 
 | Parametro | Tipo | Requerido | Descripcion |
@@ -176,7 +176,7 @@ GET https://bamboonetapi.ddns.net/api/precios/productos/{identificador}
 Obtiene los productos asociados a un folio de garantia.
 
 ```http
-GET https://bamboonetapi.ddns.net/api/garantias/{folioTicket}
+GET https://orders-bamboonetapi.ddns.net/api/garantias/{folioTicket}
 ```
 
 | Parametro | Tipo | Requerido | Descripcion |
@@ -206,7 +206,7 @@ Permite que un sistema externo de clientes envie una **pre-orden** (una solicitu
 Crea una pre-orden en estatus `PENDIENTE`. El servidor calcula el `amount` de cada renglon (`quantity * unitPrice`), el `total` de la orden y un `folio` legible con formato `{customerCode}-{id:D5}` (por ejemplo `C00123-00012`).
 
 ```http
-POST https://bamboonetapi.ddns.net/api/PreOrdenes
+POST https://orders-bamboonetapi.ddns.net/api/PreOrdenes
 ```
 
 | Campo | Tipo | Requerido | Descripcion |
@@ -219,8 +219,10 @@ POST https://bamboonetapi.ddns.net/api/PreOrdenes
 | `items[].productCode` | string | Si | Codigo de producto o SKU. Max 50 caracteres. |
 | `items[].quantity` | integer | Si | Debe ser mayor a cero. |
 | `items[].unitPrice` | decimal | Si | No puede ser negativo. |
-| `branchCode` | string | Condicional | Sucursal del pedido: `departments.code` (por ejemplo `801010306`, Sucursal Izazaga). Debe existir. Obligatorio cuando `deliveryMethod` es `RECOLECCION`, salvo que se mande `warehouseGroup` (recoleccion en bodega). |
+| `branchCode` | string | Condicional | Sucursal del pedido: `departments.code` (por ejemplo `801010306`, Sucursal Izazaga), sin puntos. Debe existir. La pre-orden y la cotizacion quedan en esa sucursal y la ven sus usuarios. Obligatorio cuando `deliveryMethod` es `RECOLECCION` (salvo que se mande `warehouseGroup`, recoleccion en bodega) y cuando se manda `pickupWarehouseCode`. |
 | `deliveryMethod` | string | No | `RECOLECCION`, `PAQUETERIA` o `FLETERA`. Ver [Entrega, domicilio y pago](#entrega-domicilio-y-pago). |
+| `pickupWarehouseCode` | string | No | CEDIS donde recoge el cliente un pedido de sucursal (por ejemplo `80105`). Solo con `RECOLECCION` y `branchCode`. Los valores validos estan en `cedis[]` de [6.5](#65-opciones-de-entrega). Si no viene, el cliente recoge en la sucursal. |
+| `sellerCode` | string | No | Vendedor del pedido: su codigo de vendedor en Kingdee, el mismo que tiene en ERP-MX (por ejemplo `SsalesCDMX-081_GW008002_6130535`). Se manda solo el codigo, sin el nombre. Debe ser de un usuario activo. El vendedor ve la pre-orden en ERP-MX y la cotizacion queda a su nombre. Maximo 100 caracteres. |
 | `deliveryServiceId` | integer | Condicional | Servicio de paqueteria. Obligatorio con `PAQUETERIA` y solo se acepta con ella. |
 | `fleteraCode` | string | Condicional | Codigo de la fletera. Obligatorio con `FLETERA` y solo se acepta con ella. Max 50 caracteres. |
 | `shippingAddress` | object | Condicional | Domicilio de entrega. Obligatorio con `PAQUETERIA` o `FLETERA`; no se acepta en los demas casos. |
@@ -301,11 +303,43 @@ El metodo de entrega sigue las tres "Formas de Entrega" de una cotizacion en ERP
 
 | `deliveryMethod` | Que significa | Que mas se envia |
 | --- | --- | --- |
-| `RECOLECCION` | El cliente recoge el pedido en la sucursal, o en la bodega si se manda `warehouseGroup`. | `branchCode` o `warehouseGroup`. Sin domicilio. |
+| `RECOLECCION` | El cliente recoge el pedido en la sucursal (`branchCode`), en un CEDIS (`branchCode` + `pickupWarehouseCode`) o en la bodega si se manda `warehouseGroup`. | `branchCode`, `pickupWarehouseCode` o `warehouseGroup`. Sin domicilio. |
 | `PAQUETERIA` | Envio por un servicio de paqueteria. Nuestra "Entrega a Domicilio" (id `4`) es uno de esos servicios. | `deliveryServiceId` y `shippingAddress` con `postalCode`. El servicio debe estar activo y cubrir ese codigo postal. |
 | `FLETERA` | Envio por una fletera. | `fleteraCode` y `shippingAddress` (acepta `businessName` y `taxId`). |
 
-Usa [6.5 Opciones de entrega](#65-opciones-de-entrega) para obtener los `deliveryServiceId` validos para un codigo postal y la lista de `fleteraCode`.
+Usa [6.5 Opciones de entrega](#65-opciones-de-entrega) para obtener los `deliveryServiceId` validos para un codigo postal, la lista de `fleteraCode` y los CEDIS de `pickupWarehouseCode`.
+
+**Pedidos de sucursal.** Cuando el pedido lo hace una sucursal desde la Tienda Online, se manda su `branchCode`. Si el cliente recoge en un CEDIS en lugar de la sucursal, se agrega `pickupWarehouseCode`:
+
+```json
+{
+  "customerCode": "GUA1D100845",
+  "orderNo": "20261112001",
+  "branchCode": "801010313",
+  "deliveryMethod": "RECOLECCION",
+  "pickupWarehouseCode": "80105",
+  "sellerCode": "SsalesCDMX-081_GW008002_6130535",
+  "items": [
+    { "productCode": "002261", "quantity": 563, "unitPrice": 155, "warehouseCodes": ["80105"] }
+  ]
+}
+```
+
+La pre-orden queda en la sucursal `801010313`, la ven los usuarios de esa sucursal en la pestaña de pre-ordenes y, al convertirla, la cotizacion es de esa sucursal con la entrega "Recoleccion en CEDIS 80105".
+
+Si antes se usaba `POST /api/compra-anticipada/preordenes` (seccion 14), estas son las equivalencias:
+
+| Compra Anticipada (seccion 14) | Pre-ordenes (esta seccion) |
+| --- | --- |
+| `branchCode` | `branchCode` (igual) |
+| `cedisCode` | `deliveryMethod: "RECOLECCION"` + `pickupWarehouseCode` |
+| `items[].materialNumber` / `items[].qty` | `items[].productCode` / `items[].quantity` (entero) |
+| `items[].warehouseCode` | `items[].warehouseCodes` (lista) |
+| Sin precio (lo calculaba Bamboo) | `items[].unitPrice` **obligatorio** |
+| `customerCode` opcional | `customerCode` **obligatorio** |
+| `sellerId`, `createdBy`, `terminalCode`, `status` | No se mandan: el vendedor de la sucursal toma la pre-orden en BambooERP |
+| `orderNo`, `orderDate`, `notes`, `coupons`, `couponDiscount` | Iguales |
+| `shippingAddress` | Igual, pero solo con `PAQUETERIA` o `FLETERA` |
 
 Los `payments` son lo que el cliente dice que va a pagar. Son solo informativos: no se registra ningun pago en BambooERP. Si se envian, la suma de `payments[].amount` debe coincidir con el `total` de los items menos `couponDiscount`, con una tolerancia de `0.01`.
 
@@ -313,6 +347,10 @@ Si alguna de estas reglas no se cumple, la API regresa `400` con un mensaje:
 
 ```json
 { "message": "La paquetería 3 no está activa o no tiene cobertura en el C.P. 06000." }
+{ "message": "pickupWarehouseCode '100201' no es un CEDIS. Consulta GET /api/PreOrdenes/opciones-entrega." }
+{ "message": "pickupWarehouseCode solo aplica cuando deliveryMethod es RECOLECCION." }
+{ "message": "branchCode es obligatorio cuando se manda pickupWarehouseCode (sucursal que hace el pedido)." }
+{ "message": "sellerCode 'X' no corresponde a ningún vendedor activo en ERP-MX." }
 ```
 
 Cuerpo de la peticion con datos de entrega y pago:
@@ -424,15 +462,17 @@ Errores posibles:
 
 ### 6.2 Listar pre-ordenes
 
-Lista las pre-ordenes, opcionalmente filtradas por estatus. Los resultados se ordenan por `createdAt` descendente.
+Lista las pre-ordenes, opcionalmente filtradas por estatus y/o por el numero de pedido del sistema origen. Los resultados se ordenan por `createdAt` descendente.
 
 ```http
-GET https://bamboonetapi.ddns.net/api/PreOrdenes?status={status}
+GET https://orders-bamboonetapi.ddns.net/api/PreOrdenes?status={status}
+GET https://orders-bamboonetapi.ddns.net/api/PreOrdenes?orderNo={orderNo}
 ```
 
 | Parametro | Tipo | Requerido | Descripcion |
 | --- | --- | --- | --- |
 | `status` | string | No | Filtra por estatus (sin distinguir mayusculas). Ejemplo: `PENDIENTE`. Si se omite, regresa todas. |
+| `orderNo` | string | No | El `orderNo` que se mando al crear la pre-orden (coincidencia exacta). Regresa esa pre-orden, o una lista vacia `[]` si no existe. Con el `id` se consulta el detalle completo en `6.3`. |
 
 ### Respuesta
 
@@ -441,6 +481,7 @@ GET https://bamboonetapi.ddns.net/api/PreOrdenes?status={status}
   {
     "id": 12,
     "folio": "C00123-00012",
+    "orderNo": "20261112001",
     "customerCode": "C00123",
     "status": "PENDIENTE",
     "total": 1570.00,
@@ -457,7 +498,7 @@ Obtiene el detalle completo de una pre-orden, incluyendo sus items. Regresa `404
 Ademas de los campos base, **cada item incluye el desglose de existencias por almacen de venta** (almacenes con `sales_enabled = 1`), usando el stock entregable (`deliverable_qty`). Esto refleja la vista "Almacen a surtir (stock)" de la pantalla de cotizacion.
 
 ```http
-GET https://bamboonetapi.ddns.net/api/PreOrdenes/{id}
+GET https://orders-bamboonetapi.ddns.net/api/PreOrdenes/{id}
 ```
 
 | Parametro | Tipo | Requerido | Descripcion |
@@ -484,6 +525,8 @@ Campos de entrega y pago (ver [Entrega, domicilio y pago](#entrega-domicilio-y-p
 | --- | --- | --- |
 | `branchCode` | string | Codigo de la sucursal (`departments.code`). |
 | `branchName` | string | Nombre de la sucursal. |
+| `sellerCode` | string | Codigo de vendedor en Kingdee; `null` si no se mando. |
+| `sellerName` | string | Nombre del vendedor en ERP-MX; `null` si no se mando. |
 | `deliveryMethod` | string | `RECOLECCION`, `PAQUETERIA` o `FLETERA`. |
 | `deliveryServiceId` | integer | Id del servicio de paqueteria (solo `PAQUETERIA`). |
 | `deliveryServiceName` | string | Nombre del servicio, por ejemplo `Entrega a Domicilio`. |
@@ -578,7 +621,7 @@ Este endpoint esta completamente **en ingles** — ruta, nombres de campos y val
 :::
 
 ```http
-GET https://bamboonetapi.ddns.net/api/preorders/detail?status={status}
+GET https://orders-bamboonetapi.ddns.net/api/preorders/detail?status={status}
 ```
 
 | Parametro | Tipo | Requerido | Descripcion |
@@ -648,9 +691,10 @@ Regresa lo que el cliente puede elegir cuando la pre-orden se envia. Usa los mis
 
 - `paqueterias[]`: servicios de paqueteria activos que cubren el codigo postal. `id` es el valor que se manda en `deliveryServiceId`.
 - `fleteras[]`: fleteras. `code` es el valor que se manda en `fleteraCode`.
+- `cedis[]`: CEDIS donde se puede recoger un pedido de sucursal. `code` es el valor que se manda en `pickupWarehouseCode`.
 
 ```http
-GET https://bamboonetapi.ddns.net/api/PreOrdenes/opciones-entrega?postalCode={postalCode}
+GET https://orders-bamboonetapi.ddns.net/api/PreOrdenes/opciones-entrega?postalCode={postalCode}
 ```
 
 | Parametro | Tipo | Requerido | Descripcion |
@@ -668,6 +712,9 @@ GET https://bamboonetapi.ddns.net/api/PreOrdenes/opciones-entrega?postalCode={po
   ],
   "fleteras": [
     { "code": "FLT-0001", "name": "FLETERA EJEMPLO" }
+  ],
+  "cedis": [
+    { "code": "80105", "name": "Cedis Vallejo" }
   ]
 }
 ```
@@ -676,9 +723,9 @@ GET https://bamboonetapi.ddns.net/api/PreOrdenes/opciones-entrega?postalCode={po
 
 Cuando el vendedor aprueba la pre-orden en ERP-MX ("Aprobar y crear cotizacion"), la cotizacion se crea con:
 
-- **Sucursal:** la de `branchCode`. Si no viene, la del vendedor.
+- **Sucursal:** la de `branchCode`. Si no viene, la del vendedor. Los almacenes que se ofrecen para surtir son los de esa sucursal.
 - **Forma de entrega:**
-  - `RECOLECCION` pasa a la forma 1, sin domicilio.
+  - `RECOLECCION` pasa a la forma 1, sin domicilio. Con `pickupWarehouseCode`, el comentario y la bitacora de la cotizacion dicen "Recoleccion en CEDIS ..." y ese CEDIS se propone primero para surtir.
   - `PAQUETERIA` pasa a la forma 2. El domicilio se guarda como domicilio del cliente con el servicio de paqueteria.
   - `FLETERA` pasa a la forma 3. El domicilio se guarda como domicilio del cliente con la fletera.
 - **Almacenes:** si el producto trae `warehouseCodes`, el vendedor solo puede surtirlo de esos almacenes.
@@ -799,7 +846,7 @@ Una venta puede traer varios pagos con formas distintas — por ejemplo una tran
 Lista paginada de ventas, ordenadas de la mas reciente a la mas antigua. Cada venta trae su estatus general y, si ya se valido la cotizacion, el estatus de la orden de cada almacen.
 
 ```http
-GET https://bamboonetapi.ddns.net/api/sales
+GET https://orders-bamboonetapi.ddns.net/api/sales
 ```
 
 | Parametro | Tipo | Requerido | Descripcion |
@@ -813,6 +860,7 @@ GET https://bamboonetapi.ddns.net/api/sales
 | `warehouseId` | integer | No | Solo ventas con renglones surtidos por ese almacen. |
 | `branchCode` | string | No | Codigo de sucursal (`starnet_branches.code`). Ejemplo: `801.10.02` (Sucursal Florida) |
 | `onlyQuotations` | boolean | No | `true` deja unicamente las ventas que siguen en cotizacion. |
+| `deliveryMethod` | string | No | `PICKUP` (el cliente recoge), `PARCEL` (paqueteria, incluye la entrega local LinkBits) o `FREIGHT` (fletera). No distingue mayusculas; cualquier otro valor regresa `400`. |
 | `includePayments` | boolean | No | `true` agrega `payments[]` y `paymentsTotal` a cada venta del listado. Default `false`. |
 | `page` | integer | No | Numero de pagina. Default `1`. |
 | `pageSize` | integer | No | Tamano de pagina. Default `50`, maximo `200`. |
@@ -823,13 +871,18 @@ GET https://bamboonetapi.ddns.net/api/sales
 Las etapas de surtido — `21` Recolectado, `18` Guia Generada, `15` Empacado Finalizado y las demas — viven en las **ordenes por almacen**, asi que `statusId=21` siempre regresa 0 ventas. Usa `warehouseStatusId=21` en su lugar.
 :::
 
+:::info `deliveryMethod`
+Cada venta regresa su `deliveryMethod`, con la misma regla que BambooERP: primero fletera (`IsFletera = 1`), luego paqueteria (`is_deliver = 1`) y si no, recoleccion. Una cotizacion que todavia no tiene forma de entrega cuenta como `PICKUP`; para ver solo recolecciones que ya avanzan, combinalo con `statusId=27` (Pago Validado) o `warehouseStatusId`.
+:::
+
 Por default el listado **no** incluye los pagos, porque cuestan una consulta extra por pagina. Pidelos con `includePayments=true` y cada venta gana `payments[]` (los mismos campos del detalle) mas `paymentsTotal`. El endpoint de detalle siempre los regresa.
 
 Ejemplo con filtros:
 
 ```http
-GET https://bamboonetapi.ddns.net/api/sales?startDate=2026-07-01&endDate=2026-07-31&pageSize=50
-GET https://bamboonetapi.ddns.net/api/sales?branchCode=801.01.01&startDate=2026-05-01&endDate=2026-06-01&warehouseStatusId=21&includePayments=true
+GET https://orders-bamboonetapi.ddns.net/api/sales?startDate=2026-07-01&endDate=2026-07-31&pageSize=50
+GET https://orders-bamboonetapi.ddns.net/api/sales?branchCode=801.01.01&startDate=2026-05-01&endDate=2026-06-01&warehouseStatusId=21&includePayments=true
+GET https://orders-bamboonetapi.ddns.net/api/sales?deliveryMethod=PICKUP&branchCode=801.10.02&startDate=2026-11-01
 ```
 
 :::note
@@ -855,6 +908,7 @@ Todos los filtros viajan en el **query string**. Este es un `GET`: los filtros e
       "branch": "Sucursal Florida",
       "sellerId": 167,
       "seller": "Fernando Dominguez Garcia",
+      "deliveryMethod": "PARCEL",
       "statusId": 27,
       "statusRaw": "Pago Validado",
       "status": "SENT_TO_CEDIS",
@@ -890,12 +944,14 @@ Obtiene el detalle completo de una venta por folio. Regresa `404` si no existe n
 Ademas de la cabecera y el detalle completo, `warehouses[]` resume cada orden por almacen (estatus, piezas, renglones e importe que le tocan) y cada item indica el almacen que lo surte junto con el estatus de esa orden.
 
 ```http
-GET https://bamboonetapi.ddns.net/api/sales/{folio}
+GET https://orders-bamboonetapi.ddns.net/api/sales/{folio}
 ```
 
 | Parametro | Tipo | Requerido | Descripcion |
 | --- | --- | --- | --- |
 | `folio` | string | Si | Folio de la venta. Ejemplo: `2607-00037` |
+
+`deliveryMethod` regresa `PICKUP`, `PARCEL` o `FREIGHT`, con la misma regla que el filtro `deliveryMethod` de `7.1`.
 
 Totales:
 
@@ -976,6 +1032,7 @@ Campos por item:
     "name": "Sucursal Florida",
     "zone": "CDMX"
   },
+  "deliveryMethod": "PARCEL",
   "status": {
     "statusId": 27,
     "statusRaw": "Pago Validado",
@@ -1140,7 +1197,7 @@ Todos son opcionales, asi que el body que ya manda el ERP sigue funcionando sin 
 ### 8.1 Registrar pago
 
 ```http
-POST https://bamboonetapi.ddns.net/api/payments
+POST https://orders-bamboonetapi.ddns.net/api/payments
 ```
 
 | Campo | Tipo | Requerido | Descripcion |
@@ -1318,7 +1375,7 @@ Todas las referencias se validan contra BambooERP antes de insertar el pago. Si 
 Obtiene un pago por id, con la misma estructura de la respuesta anterior. Regresa `404` si no existe un pago con ese id.
 
 ```http
-GET https://bamboonetapi.ddns.net/api/payments/{id}
+GET https://orders-bamboonetapi.ddns.net/api/payments/{id}
 ```
 
 | Parametro | Tipo | Requerido | Descripcion |
@@ -1330,7 +1387,7 @@ GET https://bamboonetapi.ddns.net/api/payments/{id}
 Listado paginado de pagos, del mas nuevo al mas viejo. El estatus se **filtra y se publica en ingles**, nunca con el nombre en espanol que BambooERP guarda en `catEstatus`.
 
 ```http
-GET https://bamboonetapi.ddns.net/api/payments
+GET https://orders-bamboonetapi.ddns.net/api/payments
 ```
 
 | `status` | `catEstatus` | Que es |
@@ -2107,7 +2164,7 @@ A pesar del nombre de la columna, `customer_addresses.customer_id` apunta a `cus
 ### 11.1 Listar clientes
 
 ```http
-GET https://bamboonetapi.ddns.net/api/customers
+GET https://orders-bamboonetapi.ddns.net/api/customers
 ```
 
 ```http
@@ -2256,7 +2313,7 @@ Los clientes se ordenan por nombre.
 ### 11.2 Consultar un cliente
 
 ```http
-GET https://bamboonetapi.ddns.net/api/customers/{customerCode}
+GET https://orders-bamboonetapi.ddns.net/api/customers/{customerCode}
 ```
 
 ```http
@@ -2402,6 +2459,10 @@ GET http://pfconexionlinkbits.ddns.net:50780/api/sellers/customers?sellerId=413&
 Sin filtros regresa toda la asignacion, para sincronizarla pagina por pagina. Cada renglon trae el vendedor y el cliente (`customerCode`, `customerName`, `companyName`, `customerStatus`, `branch`, `phone`, `email`, `city`, `state`).
 
 ## 14. Compra Anticipada: pre-ordenes surtidas en CEDIS
+
+:::note Pedidos de la Tienda Online
+La Tienda Online manda sus pedidos, incluidos los de sucursales que recogen en un CEDIS, por las **pre-ordenes de la seccion 6** (`POST /api/PreOrdenes` con `branchCode` y `pickupWarehouseCode`). Esta seccion es para el modulo de Compra Anticipada del ERP-MX.
+:::
 
 Son las pre-ordenes del modulo **Compra Anticipada** del ERP-MX (`PreorderPurchases`). **No son las pre-ordenes de la seccion 6**, que son solicitudes de cotizacion. El ERP-MX las crea, asigna, surte, valida y envia a Kingdee (`CMK_LS_OrderBill`).
 
@@ -2644,3 +2705,403 @@ Reglas:
 - `CONVERTED_TO_ORDER` no se manda: la respuesta `201` del `POST` (`14.2`) es la confirmacion de que el pedido se convirtio en pre-orden.
 - `DELIVERED` todavia no se manda: la entrega ocurre en el POS al cobrar la orden de Kingdee y el ERP aun no la recibe.
 - Si el aviso falla, la operacion del ERP no se detiene; el aviso queda registrado como pendiente en Bamboo.
+
+---
+
+## 15. Reabastecimientos (endpoint en ingles)
+
+Solicitudes de reabastecimiento: mercancia que una tienda le pide a un CEDIS. Solo lectura: no modifica ni borra nada.
+
+### Como se modela un reabastecimiento
+
+Una solicitud pasa por dos documentos de Kingdee y una o mas camionetas:
+
+1. **Surtido**: cuando el CEDIS cierra el surtido, Kingdee recibe la salida (`kingdeeDeliveryFolio`, `FBDC…`). Desde ese momento **las piezas ya salieron del CEDIS en Kingdee**, aunque fisicamente sigan ahi.
+2. **Envios**: lo surtido se sube a una o mas camionetas (`shipments[]`). Una solicitud puede viajar en varias entregas.
+3. **Recepcion**: cada entrega se recibe por separado cuando la tienda la confirma; eso crea la transferencia de entrada en Kingdee (`shipments[].kingdeeReceiptFolio`, `FBDR…`).
+
+Por eso cada solicitud trae estas cantidades:
+
+| Campo | Descripcion |
+| --- | --- |
+| `requested` | Piezas que pidio la tienda. |
+| `picked` | Piezas que surtio el CEDIS (salida de Kingdee). |
+| `shipped` | Piezas subidas a camioneta (todas las entregas). |
+| `received` | Piezas de las entregas que la tienda ya recibio. |
+| `inTransit` | `shipped − received`: en camino, sin recibir. |
+| `pendingReceipt` | `picked − received`: ya salio del CEDIS en Kingdee pero la tienda no lo ha recibido (sigue en el CEDIS o en camino). **Es lo traspasado en sistema que fisicamente no ha llegado.** |
+
+Cuando parte de una solicitud queda pendiente, el ERP la separa en una solicitud nueva (`BH2608-00001-02`): `parentFolio` apunta a la que la origino y `rootFolio` a la original.
+
+### Estatus
+
+| `status` | `statusRaw` en BambooERP | Significado |
+| --- | --- | --- |
+| `DRAFT` | Borrador | Carrito de la tienda; todavia no es solicitud. **Se excluye salvo que se pida.** |
+| `PENDING` | Sin procesar | Enviada al CEDIS, sin empezar a surtir. |
+| `IN_PICKING` | Surtido sin proceso, Surtido en proceso | Surtiendose. |
+| `PICKED` | Surtido, Validar proceso, Validado por Seguridad, Sin enviar | Surtida (ya tiene salida en Kingdee), sin enviar. |
+| `SHIPPED` | Enviado | En camino. |
+| `RECEIVED` | Recibido | Recibida por la tienda. |
+| `CANCELLED` | Cancelado | Cancelada. |
+
+### 15.1 Listado de reabastecimientos
+
+```http
+GET https://orders-bamboonetapi.ddns.net/api/replenishments
+```
+
+| Parametro | Tipo | Requerido | Descripcion |
+| --- | --- | --- | --- |
+| `status` | string | No | Uno o varios estatus separados por coma. Sin el, regresa todos menos `DRAFT`. Valores desconocidos regresan `400`. |
+| `startDate` | date | No | Limite inferior de la fecha de creacion. |
+| `endDate` | date | No | Limite superior de la fecha de creacion. Sin hora se incluye el dia completo. |
+| `folio` | string | No | Coincidencia parcial en `folio` o `rootFolio`. |
+| `branchCode` | string | No | Sucursal que recibe la mercancia (`starnet_branches.code`). Ejemplo: `801.10.02` |
+| `warehouseCode` | string | No | Almacen que recibe la mercancia (la tienda). Ejemplo: `100202` |
+| `sourceWarehouseCode` | string | No | Almacen que envia la mercancia (el CEDIS). Ejemplo: `80105` |
+| `page` | integer | No | Numero de pagina. Default `1`. |
+| `pageSize` | integer | No | Tamano de pagina. Default `50`, maximo `200`. |
+
+Ejemplos:
+
+```http
+GET https://orders-bamboonetapi.ddns.net/api/replenishments?status=PICKED,SHIPPED&warehouseCode=100202
+GET https://orders-bamboonetapi.ddns.net/api/replenishments?branchCode=801.10.02&startDate=2026-11-01
+GET https://orders-bamboonetapi.ddns.net/api/replenishments?folio=BH2608-00001
+```
+
+`status=PICKED,SHIPPED` responde "que ya se traspaso en sistema a esta tienda y no ha llegado": lean `quantities.pendingReceipt` de cada solicitud.
+
+`pickedAt` es cuando se cerro el surtido (fecha de la salida de Kingdee, `kingdeeDeliveryFolio`); es `null` mientras la solicitud no se ha surtido. Como todas las fechas de esta API, va en hora local de Ciudad de Mexico sin offset.
+
+### Respuesta
+
+```json
+{
+  "page": 1,
+  "pageSize": 50,
+  "totalRecords": 1,
+  "totalPages": 1,
+  "replenishments": [
+    {
+      "replenishmentId": 12277,
+      "folio": "BH2608-00001-02",
+      "rootFolio": "BH2608-00001",
+      "parentFolio": "BH2608-00001",
+      "createdAt": "2026-08-08T12:50:51.323",
+      "statusId": 35,
+      "statusRaw": "Enviado",
+      "status": "SHIPPED",
+      "branchCode": "801.10.02",
+      "branch": "Sucursal Florida",
+      "warehouse": { "warehouseId": 1540445, "code": "100202", "name": "Almacen Florida" },
+      "sourceWarehouse": { "warehouseId": 1540418, "code": "80105", "name": "Cedis Vallejo" },
+      "requestedBy": "Nombre del usuario",
+      "remark": null,
+      "validatedAt": null,
+      "deliveryDate": null,
+      "kingdeeDeliveryFolio": "FBDC069699",
+      "pickedAt": "2026-08-08T11:40:00",
+      "quantities": {
+        "totalLines": 1,
+        "requested": 900.00,
+        "picked": 500.00,
+        "shipped": 500.00,
+        "received": 0.00,
+        "inTransit": 500.00,
+        "pendingReceipt": 500.00
+      }
+    }
+  ]
+}
+```
+
+### 15.2 Detalle de reabastecimiento
+
+```http
+GET https://orders-bamboonetapi.ddns.net/api/replenishments/{folio}
+```
+
+| Parametro | Tipo | Requerido | Descripcion |
+| --- | --- | --- | --- |
+| `folio` | string | Si | Folio exacto. Ejemplo: `BH2609-00002` |
+
+Regresa `404` si ninguna solicitud tiene ese folio. Misma cabecera que `15.1`, mas:
+
+| Campo | Descripcion |
+| --- | --- |
+| `items[]` | Un renglon por producto **pedido**, incluidos los que no se surtieron. Cada uno con `productCode`, `product`, `model` (modelo del producto, p. ej. `LV22W35B`; `null` si no tiene), `requested`, `picked`, `shipped`, `received`, `inTransit`, `pendingReceipt` y `remark`. |
+| `shipments[]` | Camionetas (entregas): `shipmentId`, `createdAt`, `received` (`true` cuando la tienda la confirmo), `receivedAt`, `kingdeeReceiptFolio` (`FBDR…`), `remark`, `units` e `items[]` (`productCode`, `quantity`). |
+
+Los codigos de producto conservan los ceros a la izquierda: `03959` y `003959` son productos distintos.
+
+### Respuesta
+
+```json
+{
+  "replenishmentId": 12281,
+  "folio": "BH2609-00002",
+  "rootFolio": "BH2609-00002",
+  "parentFolio": null,
+  "status": "RECEIVED",
+  "kingdeeDeliveryFolio": "FBDC-PRUEBA01",
+  "pickedAt": "2026-09-10T15:25:23.92",
+  "quantities": {
+    "totalLines": 8,
+    "requested": 2610.00,
+    "picked": 1350.00,
+    "shipped": 1350.00,
+    "received": 1350.00,
+    "inTransit": 0.00,
+    "pendingReceipt": 0.00
+  },
+  "items": [
+    { "productCode": "001663", "product": "…", "model": "…", "requested": 300.00, "picked": 180.00, "shipped": 180.00, "received": 180.00, "inTransit": 0.00, "pendingReceipt": 0.00, "remark": null },
+    { "productCode": "04920", "product": "…", "model": "…", "requested": 1000.00, "picked": 0.00, "shipped": 0.00, "received": 0.00, "inTransit": 0.00, "pendingReceipt": 0.00, "remark": null }
+  ],
+  "shipments": [
+    {
+      "shipmentId": 11020,
+      "createdAt": "2026-09-10T15:25:24.283",
+      "received": true,
+      "receivedAt": "2026-09-10T15:25:24.467",
+      "kingdeeReceiptFolio": "FBDR-PRUEBA01",
+      "remark": null,
+      "units": 1350.00,
+      "items": [ { "productCode": "001663", "quantity": 180.00 } ]
+    }
+  ]
+}
+```
+
+---
+
+## 16. Pedidos de reabastecimiento: escritura (endpoint en ingles)
+
+Pedidos que manda **el sistema de reabastecimiento de tiendas a Bamboo** ("Pestaña 1" de la propuesta de reabastecimiento V0.2, contrato V1.2). Bamboo los valida, los guarda y contesta.
+
+:::warning Solo en pruebas
+Disponible solo en el servidor de pruebas (`http://pfconexionlinkbits.ddns.net:50780`) desde el 2026-12-02. En produccion estas rutas responden `404` hasta que se activen.
+
+Esta etapa **recibe, valida, guarda y contesta**. La revision de IT, la aprobacion de Defina y los callbacks llegan en la fase 2. Mientras tanto, todo pedido aceptado se queda en `pending_it_review` (o `cancelled`).
+:::
+
+| Accion | Metodo | Ruta |
+| --- | --- | --- |
+| Enviar un pedido | POST | `/api/replenishment-orders` |
+| Cancelar un pedido | POST | `/api/replenishment-orders/{order_no}/cancel` |
+| Consultar un pedido | GET | `/api/replenishment-orders/{order_no}` |
+
+### Autenticacion
+
+Encabezado `X-API-Key` con la **llave de escritura**. Es distinta de la llave de lectura que usan las demas secciones y se entrega por privado. Con la llave de lectura (o sin llave) la respuesta es `401`:
+
+```json
+{ "code": 40101, "message": "Missing or invalid X-API-Key (write key).", "data": null }
+```
+
+A diferencia del resto de esta API, los campos van en **snake_case** y toda respuesta trae `code`, `message` y `data`.
+
+### 16.1 Enviar un pedido
+
+```http
+POST http://pfconexionlinkbits.ddns.net:50780/api/replenishment-orders
+Content-Type: application/json
+X-API-Key: {llave de escritura}
+```
+
+```json
+{
+  "order": {
+    "order_no": "BH20261202-801010305-001",
+    "original_order_no": null,
+    "source_system": "store-replenishment",
+    "store_code": "801010305",
+    "store_name": "Sucursal Argentina",
+    "replenish_days": 0,
+    "sku_count": 1,
+    "total_replenish_qty": 200,
+    "operator_name": "admin",
+    "created_at": "2026-12-02T01:21:03-06:00",
+    "remark": "Requisicion tienda"
+  },
+  "items": [
+    { "line_no": 1, "sku_id": "000449", "sku_model": "B03W10",
+      "source_warehouse_name": "Cedis Pantaco 105", "source_warehouse_code": "80103",
+      "replenish_qty": 200, "carton_spec": 100 }
+  ]
+}
+```
+
+| Campo | Requerido | Regla | Error |
+| --- | --- | --- | --- |
+| `order.order_no` | Si | Llave de idempotencia. Letras, digitos, `.`, `_` o `-`, hasta 50 | 40004 |
+| `order.store_code` | Si | Codigo Kingdee de la tienda (`801010301`), **no** `801.10.01`. Debe estar en la tabla de 16.4 | 40002 |
+| — | — | Tienda habilitada (piloto) | 40005 |
+| `order.original_order_no` | No | Solo al reenviar un pedido rechazado o cancelado | 40004 |
+| `order.sku_count` | No | Si se manda, igual al numero de `sku_id` distintos | 40004 |
+| `order.total_replenish_qty` | No | Si se manda, igual a la suma de `replenish_qty` | 40004 |
+| `order.created_at` | No | ISO 8601 con offset | 40004 |
+| `items[]` | Si | Al menos un renglon; una tienda por pedido | 40004 |
+| `items[].line_no` | Si | Mayor a 0, sin repetir | 40004 |
+| `items[].sku_id` | Si | Codigo Kingdee **como texto, tal cual**. No siempre son 6 digitos (`04854`): no rellenar ni recortar | 40004 / 40001 si no existe |
+| `items[].source_warehouse_code` | Si | Codigo de CEDIS permitido para esa tienda (16.4) | 40003 |
+| `items[].replenish_qty` | Si | Entero mayor a 0 (`1.5` se rechaza) | 40004 |
+| `items[].carton_spec` | No | Mayor a 0 | 40004 |
+
+- No se puede repetir el mismo `sku_id` + `source_warehouse_code` en dos renglones.
+- `replenish_days`, `remark`, `operator_name`, `store_name`, `sku_model`, `source_warehouse_name` y `carton_spec` se guardan solo como referencia. Los campos extra se aceptan.
+- El pedido se acepta o se rechaza completo; si se rechaza, no se guarda nada.
+
+**Aceptado** (HTTP 200). Bamboo crea **una solicitud por CEDIS**:
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "order_no": "BH20261202-801010301-001",
+    "status": "pending_it_review",
+    "accepted_lines": 16,
+    "warnings": 0,
+    "bamboo_orders": [
+      { "source_warehouse_code": "80105", "bamboo_order_no": "REAB-000002", "status": "pending_it_review", "lines": 7 },
+      { "source_warehouse_code": "80107", "bamboo_order_no": "REAB-000003", "status": "pending_it_review", "lines": 4 },
+      { "source_warehouse_code": "80103", "bamboo_order_no": "REAB-000004", "status": "pending_it_review", "lines": 5 }
+    ]
+  }
+}
+```
+
+**Rechazado**. `code` es el del primer renglon con error y `errors[]` trae **todos**. Los errores de cabecera llevan `line_no: null`.
+
+```json
+{
+  "code": 40001,
+  "message": "Order rejected: 2 error(s). Nothing was saved.",
+  "data": {
+    "order_no": "BH20261202-801010301-002",
+    "errors": [
+      { "line_no": 1, "sku_id": "999999", "source_warehouse_code": "80105", "code": 40001, "message": "sku_id '999999' does not exist in Bamboo." },
+      { "line_no": 2, "sku_id": "000449", "source_warehouse_code": "80108", "code": 40003, "message": "CEDIS '80108' is not allowed for store '801010301'." }
+    ]
+  }
+}
+```
+
+| HTTP | code | Caso | Que hacer |
+| --- | --- | --- | --- |
+| 200 | 0 | Aceptado, o reintento del mismo pedido | Guardar los `bamboo_order_no` |
+| 400 | 40001 | El SKU no existe en Bamboo | Corregir; mandar `order_no` nuevo con `original_order_no` |
+| 400 | 40002 | La tienda no esta en la tabla | Igual |
+| 400 | 40003 | CEDIS no permitido para esa tienda | Igual |
+| 400 | 40004 | Datos faltantes, mal formados o que no cuadran | Igual |
+| 400 | 40005 | Tienda no habilitada (fuera del piloto) | Igual |
+| 401 | 40101 | Falta la llave de escritura o es invalida | Revisar la llave |
+| 409 | 40901 | El mismo `order_no` ya llego con otro contenido | Revision manual |
+| 500 | 50000 | Error interno | Reintentar con el **mismo** `order_no` |
+
+**Idempotencia:** el mismo `order_no` con el mismo contenido devuelve la **respuesta original** (los mismos `REAB-…`), aunque el pedido se haya cancelado despues. Con contenido distinto devuelve `40901`.
+
+### 16.2 Cancelar un pedido
+
+```http
+POST http://pfconexionlinkbits.ddns.net:50780/api/replenishment-orders/{order_no}/cancel
+Content-Type: application/json
+X-API-Key: {llave de escritura}
+
+{ "reason": "La tienda ya no lo necesita" }
+```
+
+`reason` es opcional (hasta 500 caracteres).
+
+```json
+{ "code": 0, "message": "success",
+  "data": { "order_no": "BH20261202-801010301-001", "status": "cancelled", "cancelled_at": "2026-12-02T10:05:00.123" } }
+```
+
+- Solo antes de la aprobacion (`pending_it_review`, `pending_approval`, `rejected`). Se cancelan todas las solicitudes Bamboo del pedido.
+- Cancelar dos veces devuelve el mismo exito.
+- `404` / `40401`: el `order_no` no existe. `409` / `40902`: ya hay una solicitud aprobada; pedirlo a IT de Bamboo.
+- No hay modificacion: se cancela y se manda otro pedido con `original_order_no`.
+
+### 16.3 Consultar un pedido
+
+```http
+GET http://pfconexionlinkbits.ddns.net:50780/api/replenishment-orders/{order_no}
+X-API-Key: {llave de escritura}
+```
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "order_no": "BH20261202-801010305-001",
+    "original_order_no": null,
+    "store_code": "801010305",
+    "status": "pending_it_review",
+    "received_at": "2026-12-02T09:56:39.88",
+    "cancelled_at": null,
+    "cancel_reason": null,
+    "bamboo_orders": [
+      { "source_warehouse_code": "80103", "bamboo_order_no": "REAB-000001", "status": "pending_it_review", "lines": 1 }
+    ],
+    "items": [
+      { "line_no": 1, "sku_id": "000449", "source_warehouse_code": "80103", "replenish_qty": 200, "bamboo_order_no": "REAB-000001" }
+    ]
+  }
+}
+```
+
+Las fechas de Bamboo van en hora local de Ciudad de Mexico sin offset. `order_no` desconocido: `404` / `40401`.
+
+### 16.4 Tiendas y CEDIS permitidos
+
+| `store_code` | Tienda | `source_warehouse_code` permitidos |
+| --- | --- | --- |
+| 801010301 | Sucursal Uruguay | 80103, 80105, 80107, 101301 |
+| 801010302 | Sucursal Florida | 80103, 80105, 80107, 101301 |
+| 801010303 | Sucursal Mesones | 80103, 80105, 80107, 101301 |
+| 801010304 | Sucursal Corregidora | 80103, 80105, 80107, 101301 |
+| 801010305 | Sucursal Argentina | 80103, 80105, 80107, 80111, 101301 |
+| 801010306 | Sucursal Izazaga | 80103, 80105, 80107, 101301 |
+| 801010307 | Sucursal Arcos | 80103, 80105, 80107, 101301 |
+| 801010308 | Sucursal Ramon Corona | 80108, 80110, 80111 |
+| 801010309 | Sucursal Bruselas | 80108, 80110, 80111 |
+| 801010310 | Sucursal Dionisio | 80105, 80108, 80110, 80111, 101301 |
+| 801010312 | Sucursal Monterrey | 80102, 80103, 80105, 80111 |
+| 801020114 | Sucursal Merida | 80103, 80105, 80107 |
+
+CEDIS: `80103` Pantaco 105, `80105` Vallejo, `80107` Montevideo, `101301` Peru, `80108` Gonzalez Gallo, `80110` Molina, `80111` San Martin, `80102` Apodaca.
+
+:::note Catalogo de pruebas
+La base de pruebas tiene un catalogo de productos mas viejo: algunos SKU nuevos (por ejemplo `004269`) responden `40001` en pruebas aunque existan en produccion.
+:::
+
+### 16.5 Estatus y callback (fase 2)
+
+Estatus de un pedido y de cada solicitud Bamboo: `pending_it_review` → `pending_approval` → `approved` (o `rejected`, que regresa a IT de Bamboo) → `picking` → `picked` → `shipped` → `received`, o `cancelled`. Hoy solo se usan `pending_it_review` y `cancelled`.
+
+En la fase 2 Bamboo hara `POST` de un callback al sistema de reabastecimiento en cada cambio, **un callback por solicitud Bamboo** (por CEDIS), con `event_id` como llave de idempotencia:
+
+```json
+{
+  "event_id": "REAB-000002-0004",
+  "origin": "replenishment_api",
+  "order_no": "BH20261202-801010301-001",
+  "bamboo_order_no": "REAB-000002",
+  "store_code": "801010301",
+  "source_warehouse_code": "80105",
+  "status": "shipped",
+  "updated_at": "2026-12-05T09:15:00-06:00",
+  "final_items": [
+    { "sku_id": "002873", "source_warehouse_code": "80105", "requested_qty": 24, "approved_qty": 24,
+      "picked_qty": 24, "received_qty": 0, "change_type": "unchanged" }
+  ],
+  "change_log": []
+}
+```
+
+Las cantidades son acumuladas; `change_type` (`unchanged`, `modified`, `added`, `deleted`) compara lo aprobado contra lo pedido, por renglon.

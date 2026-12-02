@@ -23,7 +23,7 @@ Accept: application/json
 ## Ejemplo con curl
 
 ```bash
-curl -X GET "https://bamboonetapi.ddns.net/api/pedidos/2605-00005" \
+curl -X GET "https://orders-bamboonetapi.ddns.net/api/pedidos/2605-00005" \
   -H "X-API-Key: YOUR_API_KEY_HERE" \
   -H "Accept: application/json"
 ```
@@ -33,7 +33,7 @@ curl -X GET "https://bamboonetapi.ddns.net/api/pedidos/2605-00005" \
 ```javascript
 async function consultarPedido(folio) {
   const response = await fetch(
-    `https://bamboonetapi.ddns.net/api/pedidos/${encodeURIComponent(folio)}`,
+    `https://orders-bamboonetapi.ddns.net/api/pedidos/${encodeURIComponent(folio)}`,
     {
       method: 'GET',
       headers: {
