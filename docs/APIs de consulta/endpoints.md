@@ -2902,7 +2902,7 @@ Product codes keep their leading zeros: `03959` and `003959` are different produ
 
 ## 16. Replenishment orders: write (English endpoint)
 
-Orders sent **by the store-replenishment system to Bamboo** ("Tab 1" of the replenishment proposal V0.2, contract V1.2). Bamboo validates them, stores them and answers.
+Orders sent **by the store-replenishment system to Bamboo** ("Tab 1" of the replenishment proposal V0.2, contract V1.3). Bamboo validates them, stores them and answers.
 
 :::warning Test environment only
 Available only on the test server (`http://pfconexionlinkbits.ddns.net:50780`) since 2026-12-02. In production these routes answer `404` until they are enabled.
@@ -2974,8 +2974,39 @@ X-API-Key: {write key}
 | `items[].carton_spec` | No | Greater than 0 | 40004 |
 
 - The same `sku_id` + `source_warehouse_code` cannot appear in two lines.
-- `replenish_days`, `remark`, `operator_name`, `store_name`, `sku_model`, `source_warehouse_name` and `carton_spec` are stored as reference only. Extra fields are accepted.
+- `replenish_days`, `remark`, `operator_name`, `store_name`, `sku_model`, `source_warehouse_name` and `carton_spec` are stored as reference only. Other extra fields are accepted and ignored.
 - The whole order is accepted or rejected; nothing is saved when it is rejected.
+
+#### Reference data of the store (V1.3, optional)
+
+Since contract V1.3 each line may carry a snapshot of the store **at the moment of the order**. They are reference only: Bamboo shows them to IT and Defina while they review the order (7 columns in the lines table, all 12 in the detail of each line) and does not use them in any calculation.
+
+```json
+{ "line_no": 1, "sku_id": "000449", "source_warehouse_code": "80103", "replenish_qty": 12, "carton_spec": 12,
+  "display_qty": 1679, "warehouse_qty": 1300, "transit_qty": 5300, "committed_qty": 0, "sales_30d": 45515,
+  "monthly_sales": 21823.00, "total_turnover_days": 11.4, "replenished_turnover_days": 11.4,
+  "unit_volume_m3": 0.000460, "carton_count": 1.00, "line_volume_m3": 0.006,
+  "source_warehouse_available_qty": 498877 }
+```
+
+| Field | Type (stored as) | Meaning | In the lines table |
+| --- | --- | --- | --- |
+| `items[].display_qty` | int | Display stock of the store | Yes |
+| `items[].warehouse_qty` | int | Back-room stock of the store | Yes |
+| `items[].transit_qty` | int | Kingdee transit: transfers not received yet | Yes |
+| `items[].committed_qty` | int | Ordered and not shipped yet | Yes |
+| `items[].sales_30d` | int | Sales of the last 30 days. Omitted when there is no data | Yes |
+| `items[].monthly_sales` | decimal, 2 places | Average monthly sales | Detail |
+| `items[].total_turnover_days` | decimal, 1 place | Turnover before the order: (display + warehouse + transit) × 30 ÷ monthly_sales; `0.0` when monthly_sales is 0 | Yes |
+| `items[].replenished_turnover_days` | decimal, 1 place | Turnover after the order: (display + warehouse + transit + final quantity) × 30 ÷ monthly_sales | Yes |
+| `items[].unit_volume_m3` | decimal, 6 places | Volume of one unit (outer carton) in m³ | Detail |
+| `items[].carton_count` | decimal, 2 places | Cartons of the line: replenish_qty ÷ carton_spec | Detail |
+| `items[].line_volume_m3` | decimal, 3 places | Volume of the line: replenish_qty × unit_volume_m3 | Detail |
+| `items[].source_warehouse_available_qty` | int | Available stock of the supplying CEDIS according to the replenishment system | Detail |
+
+- All of them are optional and **never reject an order**. A value that is not a number, or does not fit the column, is stored empty. Numbers may come as text or in exponent notation (`4.6e-05`); they are rounded half away from zero to the places of the table.
+- They are part of the order content: resending the same `order_no` with any different value answers `40901`.
+- Orders received before Bamboo stored these fields were filled in from the original body of their accepted call. When no line of the order carries them, Bamboo does not show these columns.
 
 **Accepted** (HTTP 200). Bamboo creates **one request per CEDIS**:
 
@@ -3064,19 +3095,38 @@ X-API-Key: {write key}
     "order_no": "BH20261202-801010305-001",
     "original_order_no": null,
     "store_code": "801010305",
-    "status": "pending_it_review",
+    "status": "approved",
     "received_at": "2026-12-02T09:56:39.88",
     "cancelled_at": null,
     "cancel_reason": null,
+    "rejected_step": null,
+    "rejected_at": null,
+    "reject_reason": null,
     "bamboo_orders": [
-      { "source_warehouse_code": "80103", "bamboo_order_no": "REAB-000001", "status": "pending_it_review", "lines": 1 }
+      { "source_warehouse_code": "80103", "bamboo_order_no": "REAB-000001", "status": "approved", "lines": 2,
+        "supply_order_no": "BH2612-00009", "supply_status": "picking" },
+      { "source_warehouse_code": "80105", "bamboo_order_no": "REAB-000002", "status": "approved", "lines": 1,
+        "supply_order_no": null, "supply_status": "cancelled" }
     ],
     "items": [
-      { "line_no": 1, "sku_id": "000449", "source_warehouse_code": "80103", "replenish_qty": 200, "bamboo_order_no": "REAB-000001" }
+      { "line_no": 1, "sku_id": "000449", "source_warehouse_code": "80103", "replenish_qty": 100, "reviewed_qty": 100, "bamboo_order_no": "REAB-000001", "approved_qty": 100 },
+      { "line_no": 2, "sku_id": "000371", "source_warehouse_code": "80103", "replenish_qty": 100, "reviewed_qty": 100, "bamboo_order_no": "REAB-000001", "approved_qty": 30 },
+      { "line_no": 3, "sku_id": "004113", "source_warehouse_code": "80105", "replenish_qty": 100, "reviewed_qty": 0, "bamboo_order_no": "REAB-000002", "approved_qty": 0 }
     ]
   }
 }
 ```
+
+| Field | Meaning |
+| --- | --- |
+| `rejected_step` | Who rejected it: `it_review` (regional IT) or `approval` (Defina). `null` if it was never rejected |
+| `rejected_at`, `reject_reason` | When and why it was rejected (the reason is required in Bamboo) |
+| `bamboo_orders[].supply_order_no` | Folio of the CEDIS supply order (`BH…`), created when Defina approves. `null` before that, or when the CEDIS has nothing to supply |
+| `bamboo_orders[].supply_status` | Same values as the callback: `approved`, `picking`, `picked`, `shipped`, `received`, `cancelled` (`cancelled` also when the CEDIS had nothing available). `null` before approval |
+| `items[].reviewed_qty` | Quantity after the review: regional IT and Defina can raise it, lower it or set it to `0` (in multiples of `carton_spec`, with a reason). Equals `replenish_qty` when nobody changed it |
+| `items[].approved_qty` | Pieces the CEDIS supplies: `reviewed_qty` capped to its net available, rounded down to `carton_spec`. `0` = not supplied. `null` before approval |
+
+The Defina approval replaces the CEDIS review: the supply order goes straight to picking.
 
 Bamboo dates are Mexico City local time without offset. Unknown `order_no`: `404` / `40401`.
 
@@ -3120,11 +3170,16 @@ In phase 2 Bamboo will `POST` a callback to the replenishment system on every ch
   "status": "shipped",
   "updated_at": "2026-12-05T09:15:00-06:00",
   "final_items": [
-    { "sku_id": "002873", "source_warehouse_code": "80105", "requested_qty": 24, "approved_qty": 24,
-      "picked_qty": 24, "received_qty": 0, "change_type": "unchanged" }
+    { "sku_id": "002873", "source_warehouse_code": "80105", "requested_qty": 48, "approved_qty": 24,
+      "picked_qty": 24, "received_qty": 0, "change_type": "modified" }
   ],
-  "change_log": []
+  "change_log": [
+    { "sku_id": "002873", "user": "Nombre Apellido", "at": "2026-12-04T11:02:00-06:00",
+      "qty_before": 48, "qty_after": 24, "reason": "Cobertura arriba de 30 dias" }
+  ]
 }
 ```
+
+`change_log` lists every quantity change made by IT or Defina during the review (`qty_after` = `0` means the SKU is not supplied); `requested_qty` keeps the original quantity.
 
 Quantities are cumulative; `change_type` (`unchanged`, `modified`, `added`, `deleted`) compares what was approved against what was requested, per line.

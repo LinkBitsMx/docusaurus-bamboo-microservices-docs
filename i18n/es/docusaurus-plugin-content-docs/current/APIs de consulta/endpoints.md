@@ -2879,7 +2879,7 @@ Los codigos de producto conservan los ceros a la izquierda: `03959` y `003959` s
 
 ## 16. Pedidos de reabastecimiento: escritura (endpoint en ingles)
 
-Pedidos que manda **el sistema de reabastecimiento de tiendas a Bamboo** ("Pestaña 1" de la propuesta de reabastecimiento V0.2, contrato V1.2). Bamboo los valida, los guarda y contesta.
+Pedidos que manda **el sistema de reabastecimiento de tiendas a Bamboo** ("Pestaña 1" de la propuesta de reabastecimiento V0.2, contrato V1.3). Bamboo los valida, los guarda y contesta.
 
 :::warning Solo en pruebas
 Disponible solo en el servidor de pruebas (`http://pfconexionlinkbits.ddns.net:50780`) desde el 2026-12-02. En produccion estas rutas responden `404` hasta que se activen.
@@ -2951,8 +2951,39 @@ X-API-Key: {llave de escritura}
 | `items[].carton_spec` | No | Mayor a 0 | 40004 |
 
 - No se puede repetir el mismo `sku_id` + `source_warehouse_code` en dos renglones.
-- `replenish_days`, `remark`, `operator_name`, `store_name`, `sku_model`, `source_warehouse_name` y `carton_spec` se guardan solo como referencia. Los campos extra se aceptan.
+- `replenish_days`, `remark`, `operator_name`, `store_name`, `sku_model`, `source_warehouse_name` y `carton_spec` se guardan solo como referencia. Los demas campos extra se aceptan y se ignoran.
 - El pedido se acepta o se rechaza completo; si se rechaza, no se guarda nada.
+
+#### Datos de la tienda (V1.3, opcionales)
+
+Desde el contrato V1.3 cada renglon puede traer una foto de la tienda **al momento del pedido**. Son solo de referencia: Bamboo se los muestra a IT y a Defina mientras revisan el pedido (7 columnas en la tabla de partidas y los 12 en el detalle de cada renglon) y no los usa en ningun calculo.
+
+```json
+{ "line_no": 1, "sku_id": "000449", "source_warehouse_code": "80103", "replenish_qty": 12, "carton_spec": 12,
+  "display_qty": 1679, "warehouse_qty": 1300, "transit_qty": 5300, "committed_qty": 0, "sales_30d": 45515,
+  "monthly_sales": 21823.00, "total_turnover_days": 11.4, "replenished_turnover_days": 11.4,
+  "unit_volume_m3": 0.000460, "carton_count": 1.00, "line_volume_m3": 0.006,
+  "source_warehouse_available_qty": 498877 }
+```
+
+| Campo | Tipo (como se guarda) | Significado | En la tabla de partidas |
+| --- | --- | --- | --- |
+| `items[].display_qty` | int | Stock de exhibicion de la tienda | Si |
+| `items[].warehouse_qty` | int | Stock de bodega de la tienda | Si |
+| `items[].transit_qty` | int | Transito Kingdee: traspasos sin recibir | Si |
+| `items[].committed_qty` | int | Pedido sin surtir | Si |
+| `items[].sales_30d` | int | Venta de los ultimos 30 dias. Se omite si no hay dato | Si |
+| `items[].monthly_sales` | decimal, 2 posiciones | Venta mensual promedio | Detalle |
+| `items[].total_turnover_days` | decimal, 1 posicion | Rotacion antes del pedido: (exhibicion + bodega + transito) × 30 ÷ monthly_sales; `0.0` si monthly_sales es 0 | Si |
+| `items[].replenished_turnover_days` | decimal, 1 posicion | Rotacion despues del pedido: (exhibicion + bodega + transito + cantidad final) × 30 ÷ monthly_sales | Si |
+| `items[].unit_volume_m3` | decimal, 6 posiciones | Volumen de una pieza (caja exterior) en m³ | Detalle |
+| `items[].carton_count` | decimal, 2 posiciones | Cajas del renglon: replenish_qty ÷ carton_spec | Detalle |
+| `items[].line_volume_m3` | decimal, 3 posiciones | Volumen del renglon: replenish_qty × unit_volume_m3 | Detalle |
+| `items[].source_warehouse_available_qty` | int | Disponible del CEDIS surtidor segun el sistema de reabastecimiento | Detalle |
+
+- Todos son opcionales y **nunca rechazan un pedido**. Un valor que no es numero, o que no cabe en la columna, se guarda vacio. Los numeros pueden venir como texto o con exponente (`4.6e-05`); se redondean (la mitad hacia arriba) a las posiciones de la tabla.
+- Son parte del contenido del pedido: reenviar el mismo `order_no` con cualquier valor distinto contesta `40901`.
+- Los pedidos que llegaron antes de que Bamboo guardara estos campos se rellenaron con el cuerpo original de su llamada aceptada. Si ningun renglon del pedido los trae, Bamboo no muestra estas columnas.
 
 **Aceptado** (HTTP 200). Bamboo crea **una solicitud por CEDIS**:
 
@@ -3041,19 +3072,38 @@ X-API-Key: {llave de escritura}
     "order_no": "BH20261202-801010305-001",
     "original_order_no": null,
     "store_code": "801010305",
-    "status": "pending_it_review",
+    "status": "approved",
     "received_at": "2026-12-02T09:56:39.88",
     "cancelled_at": null,
     "cancel_reason": null,
+    "rejected_step": null,
+    "rejected_at": null,
+    "reject_reason": null,
     "bamboo_orders": [
-      { "source_warehouse_code": "80103", "bamboo_order_no": "REAB-000001", "status": "pending_it_review", "lines": 1 }
+      { "source_warehouse_code": "80103", "bamboo_order_no": "REAB-000001", "status": "approved", "lines": 2,
+        "supply_order_no": "BH2612-00009", "supply_status": "picking" },
+      { "source_warehouse_code": "80105", "bamboo_order_no": "REAB-000002", "status": "approved", "lines": 1,
+        "supply_order_no": null, "supply_status": "cancelled" }
     ],
     "items": [
-      { "line_no": 1, "sku_id": "000449", "source_warehouse_code": "80103", "replenish_qty": 200, "bamboo_order_no": "REAB-000001" }
+      { "line_no": 1, "sku_id": "000449", "source_warehouse_code": "80103", "replenish_qty": 100, "reviewed_qty": 100, "bamboo_order_no": "REAB-000001", "approved_qty": 100 },
+      { "line_no": 2, "sku_id": "000371", "source_warehouse_code": "80103", "replenish_qty": 100, "reviewed_qty": 100, "bamboo_order_no": "REAB-000001", "approved_qty": 30 },
+      { "line_no": 3, "sku_id": "004113", "source_warehouse_code": "80105", "replenish_qty": 100, "reviewed_qty": 0, "bamboo_order_no": "REAB-000002", "approved_qty": 0 }
     ]
   }
 }
 ```
+
+| Campo | Significado |
+| --- | --- |
+| `rejected_step` | Quien lo rechazo: `it_review` (IT de la region) o `approval` (Defina). `null` si nunca se rechazo |
+| `rejected_at`, `reject_reason` | Cuando y por que se rechazo (en Bamboo el motivo es obligatorio) |
+| `bamboo_orders[].supply_order_no` | Folio de la solicitud de surtido del CEDIS (`BH…`), que se crea cuando aprueba Defina. `null` antes, o si el CEDIS no tiene nada que surtir |
+| `bamboo_orders[].supply_status` | Mismos valores que el callback: `approved`, `picking`, `picked`, `shipped`, `received`, `cancelled` (`cancelled` tambien cuando el CEDIS no tenia disponible). `null` antes de aprobar |
+| `items[].reviewed_qty` | Cantidad despues de la revision: IT de la region y Defina pueden subirla, bajarla o dejarla en `0` (en multiplos de `carton_spec`, con motivo). Es igual a `replenish_qty` si nadie la cambio |
+| `items[].approved_qty` | Piezas que surte el CEDIS: `reviewed_qty` topado a su disponible neto, redondeado hacia abajo a `carton_spec`. `0` = no se surte. `null` antes de aprobar |
+
+La aprobacion de Defina sustituye la revision del CEDIS: la solicitud de surtido pasa directo a surtido.
 
 Las fechas de Bamboo van en hora local de Ciudad de Mexico sin offset. `order_no` desconocido: `404` / `40401`.
 
@@ -3097,11 +3147,16 @@ En la fase 2 Bamboo hara `POST` de un callback al sistema de reabastecimiento en
   "status": "shipped",
   "updated_at": "2026-12-05T09:15:00-06:00",
   "final_items": [
-    { "sku_id": "002873", "source_warehouse_code": "80105", "requested_qty": 24, "approved_qty": 24,
-      "picked_qty": 24, "received_qty": 0, "change_type": "unchanged" }
+    { "sku_id": "002873", "source_warehouse_code": "80105", "requested_qty": 48, "approved_qty": 24,
+      "picked_qty": 24, "received_qty": 0, "change_type": "modified" }
   ],
-  "change_log": []
+  "change_log": [
+    { "sku_id": "002873", "user": "Nombre Apellido", "at": "2026-12-04T11:02:00-06:00",
+      "qty_before": 48, "qty_after": 24, "reason": "Cobertura arriba de 30 dias" }
+  ]
 }
 ```
+
+`change_log` trae cada cambio de cantidad que hizo IT o Defina en la revision (`qty_after` = `0` significa que ese SKU no se surte); `requested_qty` conserva la cantidad original.
 
 Las cantidades son acumuladas; `change_type` (`unchanged`, `modified`, `added`, `deleted`) compara lo aprobado contra lo pedido, por renglon.
