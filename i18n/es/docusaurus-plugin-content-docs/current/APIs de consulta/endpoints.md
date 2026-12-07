@@ -2913,6 +2913,8 @@ Por eso cada solicitud trae estas cantidades:
 
 Cuando parte de una solicitud queda pendiente, el ERP la separa en una solicitud nueva (`BH2608-00001-02`): `parentFolio` apunta a la que la origino y `rootFolio` a la original.
 
+**Pedidos del sistema de reabastecimiento (§16).** Cuando IT aprueba un pedido que llego por `POST /api/replenishment-orders`, Bamboo crea una solicitud (`BH…`) por cada CEDIS que tiene algo que surtir. Esa solicitud, y las que se separen de ella, traen `externalOrderNo` (el `order_no` del pedido) y `bambooOrderNo` (su `REAB-…` de ese CEDIS). En las solicitudes creadas en Bamboo los dos vienen en `null`. Antes de que IT apruebe, o si el CEDIS no tuvo nada que surtir, el `REAB-…` todavia no tiene solicitud: su estatus esta en `GET /api/replenishment-orders/{order_no}`.
+
 ### Estatus
 
 | `status` | `statusRaw` en BambooERP | Significado |
@@ -2940,6 +2942,7 @@ GET https://orders-bamboonetapi.ddns.net/api/replenishments
 | `branchCode` | string | No | Sucursal que recibe la mercancia (`starnet_branches.code`). Ejemplo: `801.10.02` |
 | `warehouseCode` | string | No | Almacen que recibe la mercancia (la tienda). Ejemplo: `100202` |
 | `sourceWarehouseCode` | string | No | Almacen que envia la mercancia (el CEDIS). Ejemplo: `80105` |
+| `externalOrderNo` | string | No | `order_no` de pedidos del sistema de reabastecimiento, separados por comas (hasta 200): solo las solicitudes que salieron de ellos. Ejemplo: `BH20261207-801010301-001` |
 | `page` | integer | No | Numero de pagina. Default `1`. |
 | `pageSize` | integer | No | Tamano de pagina. Default `50`, maximo `200`. |
 
@@ -2949,6 +2952,7 @@ Ejemplos:
 GET https://orders-bamboonetapi.ddns.net/api/replenishments?status=PICKED,SHIPPED&warehouseCode=100202
 GET https://orders-bamboonetapi.ddns.net/api/replenishments?branchCode=801.10.02&startDate=2026-11-01
 GET https://orders-bamboonetapi.ddns.net/api/replenishments?folio=BH2608-00001
+GET https://orders-bamboonetapi.ddns.net/api/replenishments?externalOrderNo=BH20261207-801010301-001,BH20261207-801010302-001
 ```
 
 `status=PICKED,SHIPPED` responde "que ya se traspaso en sistema a esta tienda y no ha llegado": lean `quantities.pendingReceipt` de cada solicitud.
@@ -2969,6 +2973,8 @@ GET https://orders-bamboonetapi.ddns.net/api/replenishments?folio=BH2608-00001
       "folio": "BH2608-00001-02",
       "rootFolio": "BH2608-00001",
       "parentFolio": "BH2608-00001",
+      "externalOrderNo": null,
+      "bambooOrderNo": null,
       "createdAt": "2026-08-08T12:50:51.323",
       "statusId": 35,
       "statusRaw": "Enviado",
@@ -3005,9 +3011,9 @@ GET https://orders-bamboonetapi.ddns.net/api/replenishments/{folio}
 
 | Parametro | Tipo | Requerido | Descripcion |
 | --- | --- | --- | --- |
-| `folio` | string | Si | Folio exacto. Ejemplo: `BH2609-00002` |
+| `folio` | string | Si | Folio exacto de la solicitud (`BH2609-00002`) o el `REAB-…` de un pedido del sistema de reabastecimiento (`REAB-000069`), que regresa la solicitud que se creo para el. |
 
-Regresa `404` si ninguna solicitud tiene ese folio. Misma cabecera que `15.1`, mas:
+Regresa `404` si ninguna solicitud tiene ese folio. Para un `REAB-…` sin solicitud (sin aprobar, rechazado, cancelado o sin nada que surtir) el `404` trae un `message` que lo explica. Misma cabecera que `15.1`, mas:
 
 | Campo | Descripcion |
 | --- | --- |
@@ -3024,6 +3030,8 @@ Los codigos de producto conservan los ceros a la izquierda: `03959` y `003959` s
   "folio": "BH2609-00002",
   "rootFolio": "BH2609-00002",
   "parentFolio": null,
+  "externalOrderNo": null,
+  "bambooOrderNo": null,
   "status": "RECEIVED",
   "kingdeeDeliveryFolio": "FBDC-PRUEBA01",
   "pickedAt": "2026-09-10T15:25:23.92",

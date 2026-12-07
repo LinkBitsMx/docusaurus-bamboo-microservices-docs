@@ -2932,6 +2932,8 @@ That is why every request carries these quantities:
 
 When part of a request is left pending, the ERP splits it into a new request (`BH2608-00001-02`): `parentFolio` points to the one it came from and `rootFolio` to the original.
 
+**Orders from the replenishment system (§16).** When IT approves an order sent with `POST /api/replenishment-orders`, Bamboo creates one request (`BH…`) per CEDIS that has stock to supply. That request, and any request split from it, carries `externalOrderNo` (the `order_no` of the order) and `bambooOrderNo` (its `REAB-…` for that CEDIS). Both are `null` in requests created in Bamboo. Before IT approves, or when the CEDIS had nothing to supply, the `REAB-…` has no request yet: its status is in `GET /api/replenishment-orders/{order_no}`.
+
 ### Status
 
 | `status` | `statusRaw` in BambooERP | Meaning |
@@ -2959,6 +2961,7 @@ GET http://pfconexionlinkbits.ddns.net:50780/api/replenishments
 | `branchCode` | string | No | Branch that receives the goods (`starnet_branches.code`). Example: `801.10.02` |
 | `warehouseCode` | string | No | Warehouse that receives the goods (the store). Example: `100202` |
 | `sourceWarehouseCode` | string | No | Warehouse that ships the goods (the CEDIS). Example: `80105` |
+| `externalOrderNo` | string | No | `order_no` of replenishment-system orders, comma separated (up to 200): only the requests created from them. Example: `BH20261207-801010301-001` |
 | `page` | integer | No | Page number. Default `1`. |
 | `pageSize` | integer | No | Page size. Default `50`, maximum `200`. |
 
@@ -2968,6 +2971,7 @@ Examples:
 GET http://pfconexionlinkbits.ddns.net:50780/api/replenishments?status=PICKED,SHIPPED&warehouseCode=100202
 GET http://pfconexionlinkbits.ddns.net:50780/api/replenishments?branchCode=801.10.02&startDate=2026-11-01
 GET http://pfconexionlinkbits.ddns.net:50780/api/replenishments?folio=BH2608-00001
+GET http://pfconexionlinkbits.ddns.net:50780/api/replenishments?externalOrderNo=BH20261207-801010301-001,BH20261207-801010302-001
 ```
 
 `status=PICKED,SHIPPED` answers "what was already transferred to this store in the system and has not arrived": read `quantities.pendingReceipt` of each request.
@@ -2988,6 +2992,8 @@ GET http://pfconexionlinkbits.ddns.net:50780/api/replenishments?folio=BH2608-000
       "folio": "BH2608-00001-02",
       "rootFolio": "BH2608-00001",
       "parentFolio": "BH2608-00001",
+      "externalOrderNo": null,
+      "bambooOrderNo": null,
       "createdAt": "2026-08-08T12:50:51.323",
       "statusId": 35,
       "statusRaw": "Enviado",
@@ -3024,9 +3030,9 @@ GET http://pfconexionlinkbits.ddns.net:50780/api/replenishments/{folio}
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `folio` | string | Yes | Exact folio. Example: `BH2609-00002` |
+| `folio` | string | Yes | Exact folio of the request (`BH2609-00002`) or the `REAB-…` of a replenishment-system order (`REAB-000069`), which returns the request created for it. |
 
-Returns `404` if no request has that folio. Same header as `15.1`, plus:
+Returns `404` if no request has that folio. For a `REAB-…` without a request (not approved yet, rejected, cancelled or nothing to supply) the `404` comes with a `message` that says so. Same header as `15.1`, plus:
 
 | Field | Description |
 | --- | --- |
@@ -3043,6 +3049,8 @@ Product codes keep their leading zeros: `03959` and `003959` are different produ
   "folio": "BH2609-00002",
   "rootFolio": "BH2609-00002",
   "parentFolio": null,
+  "externalOrderNo": null,
+  "bambooOrderNo": null,
   "status": "RECEIVED",
   "kingdeeDeliveryFolio": "FBDC-PRUEBA01",
   "pickedAt": "2026-09-10T15:25:23.92",
