@@ -2898,6 +2898,53 @@ Product codes keep their leading zeros: `03959` and `003959` are different produ
 }
 ```
 
+### 15.3 Committed stock of the CEDIS
+
+Stock of each CEDIS that Bamboo already committed and **Kingdee still counts**, per warehouse and SKU. It gives totals only: it does not say for which order or destination. It is the same rule Bamboo uses to cap what a CEDIS supplies when a replenishment order is approved (the "available" IT sees), so `availableQty` here and in Bamboo match.
+
+```http
+GET http://pfconexionlinkbits.ddns.net:50780/api/inventory/committed?warehouseCodes=80103,80105&skus=000449
+X-API-Key: {read key}
+```
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `warehouseCodes` | string | No | Warehouse codes, comma separated. Without it: the CEDIS (warehouses named "Cedis" or with category CEDIS). |
+| `skus` | string | No | SKUs, comma separated (up to 500). Without it: every SKU with something committed. |
+
+```json
+{
+  "asOf": "2026-12-07T10:39:08.6445783-06:00",
+  "totalRecords": 1,
+  "items": [
+    {
+      "warehouseCode": "80103",
+      "warehouseName": "Cedis Pantaco 105",
+      "sku": "000449",
+      "erpStock": 588844,
+      "committedSalesQty": 0,
+      "committedReplenishmentQty": 1300,
+      "committedQty": 1300,
+      "availableQty": 587544,
+      "pendingApiQty": 7700
+    }
+  ]
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `asOf` | Moment the data was read (Mexico City time). The data is live: it is read on every call. |
+| `erpStock` | Stock of the warehouse according to Bamboo's copy of Kingdee. |
+| `committedSalesQty` | Held by sales orders being picked, packed or waiting to leave. |
+| `committedReplenishmentQty` | Held by replenishments from this CEDIS that did not leave yet (from review to picked), for **any** destination, including the ones created from approved API orders (section 16). |
+| `committedQty` | `committedSalesQty + committedReplenishmentQty`. |
+| `availableQty` | `erpStock − committedQty`, never below 0. What the CEDIS can still give. |
+| `pendingApiQty` | Pieces of API orders still waiting for review (section 16, with the quantity after any change by IT). **Not** in `committedQty`: the stock is held when the order is approved. |
+
+- Only pairs with something committed or pending are listed; a pair that is not listed has nothing committed (`availableQty = erpStock`).
+- Once goods leave the CEDIS, Kingdee subtracts them and they stop being committed here.
+
 ---
 
 ## 16. Replenishment orders: write (English endpoint)

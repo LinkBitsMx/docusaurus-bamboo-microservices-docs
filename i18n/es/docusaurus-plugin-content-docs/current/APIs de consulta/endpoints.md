@@ -2875,6 +2875,53 @@ Los codigos de producto conservan los ceros a la izquierda: `03959` y `003959` s
 }
 ```
 
+### 15.3 Inventario comprometido de los CEDIS
+
+Existencia de cada CEDIS que Bamboo ya comprometio y que **Kingdee todavia cuenta**, por almacen y SKU. Solo da totales: no dice para que pedido ni para que destino. Es la misma regla con la que Bamboo topa lo que surte un CEDIS al aprobar un pedido de reabastecimiento (el "disponible" que ve IT), asi que `availableQty` aqui y en Bamboo coinciden.
+
+```http
+GET http://pfconexionlinkbits.ddns.net:50780/api/inventory/committed?warehouseCodes=80103,80105&skus=000449
+X-API-Key: {llave de lectura}
+```
+
+| Parametro | Tipo | Requerido | Descripcion |
+| --- | --- | --- | --- |
+| `warehouseCodes` | string | No | Codigos de almacen separados por coma. Sin el: los CEDIS (almacenes que se llaman "Cedis" o con categoria CEDIS). |
+| `skus` | string | No | SKUs separados por coma (hasta 500). Sin el: todos los SKU con algo comprometido. |
+
+```json
+{
+  "asOf": "2026-12-07T10:39:08.6445783-06:00",
+  "totalRecords": 1,
+  "items": [
+    {
+      "warehouseCode": "80103",
+      "warehouseName": "Cedis Pantaco 105",
+      "sku": "000449",
+      "erpStock": 588844,
+      "committedSalesQty": 0,
+      "committedReplenishmentQty": 1300,
+      "committedQty": 1300,
+      "availableQty": 587544,
+      "pendingApiQty": 7700
+    }
+  ]
+}
+```
+
+| Campo | Descripcion |
+| --- | --- |
+| `asOf` | Momento en que se leyeron los datos (hora de la Ciudad de Mexico). Los datos son en vivo: se leen en cada llamada. |
+| `erpStock` | Existencia del almacen segun la copia de Kingdee que tiene Bamboo. |
+| `committedSalesQty` | Apartado por ventas en surtido, empaque o esperando salir. |
+| `committedReplenishmentQty` | Apartado por reabastecimientos de este CEDIS que aun no salen (de revision a surtido), para **cualquier** destino, incluidos los que se crean al aprobar pedidos de la API (seccion 16). |
+| `committedQty` | `committedSalesQty + committedReplenishmentQty`. |
+| `availableQty` | `erpStock − committedQty`, nunca menor a 0. Lo que el CEDIS todavia puede dar. |
+| `pendingApiQty` | Piezas de pedidos de la API que siguen en revision (seccion 16, con la cantidad ya cambiada por IT si la cambio). **No** esta en `committedQty`: el inventario se aparta al aprobar el pedido. |
+
+- Solo salen los pares con algo comprometido o pendiente; un par que no sale no tiene nada comprometido (`availableQty = erpStock`).
+- Cuando la mercancia sale del CEDIS, Kingdee la descuenta y deja de contar como comprometida aqui.
+
 ---
 
 ## 16. Pedidos de reabastecimiento: escritura (endpoint en ingles)
