@@ -742,6 +742,182 @@ From then on, `GET /api/PreOrdenes/{id}` returns the Kingdee code in `coupons[].
 
 If the pre-order is cancelled, or the whole quotation is cancelled before the sale, the coupon is cancelled too: if it already existed in Kingdee it is returned (`CreateTicketsReturn`) and its payment in the quotation is declined. `GET` then returns `cancelled: true`, and BambooERP reports it to the source system as `UNUSED` so the customer can use it again.
 
+### 6.7 Pre-order status (English endpoint)
+
+Where each pre-order of the Online Store is in Bamboo, from the moment it arrives until it is collected:
+
+- the pre-order itself (`PENDING`, `TAKEN`, `CONVERTED`, `CANCELLED`, with the cancel reason);
+- the **quotations** it became when the salesperson converted it (one per city when the warehouses are in different cities);
+- for each quotation, every **warehouse** that supplies it, with its fulfillment stage, its dates and the SKUs and pieces it supplies.
+
+It is meant to be polled: ask for the pre-orders that changed since your last call (`updatedSince`) or for a list of your order numbers (`orderNo`).
+
+```http
+GET http://pfconexionlinkbits.ddns.net:50780/api/preorders/status?orderNo={orderNo}&updatedSince={updatedSince}&page=1&pageSize=100
+```
+
+Read key (`X-API-Key`), like the other read endpoints. Without filters it returns every pre-order, newest first, paged.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `orderNo` | string | No | Online Store order numbers (`orderNo` of `6.1`), separated by commas. Up to 500. |
+| `folio` | string | No | Bamboo pre-order folios, separated by commas. Up to 500. |
+| `status` | string | No | `PENDING`, `TAKEN`, `CONVERTED` or `CANCELLED`. |
+| `updatedSince` | datetime | No | Only pre-orders with any activity in Bamboo since this moment, Mexico City time (e.g. `2026-12-07T09:00:00`). See below what counts as activity. |
+| `startDate`, `endDate` | date | No | Pre-orders created in this range. A date without time covers the whole day. |
+| `page` | integer | No | Page, from `1`. Default `1`. |
+| `pageSize` | integer | No | `1` to `500`. Default `100`. |
+
+Errors: `400` with `{ "message": "..." }` when `status`, `page`, `pageSize` or the dates are not valid.
+
+**What counts as activity for `updatedSince`:** the pre-order was created, changed or cancelled; one of its quotations changed; a warehouse got it, started or finished picking, the security check or packing; or anything was written to the quotation log (that is where Bamboo dates the shipping label and the collection). The same dates give `lastActivityAt`. Keep the `asOf` of each response and send it as the next `updatedSince`.
+
+#### Pre-order
+
+| Field | Description |
+| --- | --- |
+| `asOf` | Moment the data was read (Mexico City time, with offset). |
+| `page`, `pageSize`, `totalRecords`, `totalPages` | Paging. `totalRecords` counts every pre-order of the filter. |
+| `preOrders[].id`, `folio` | Bamboo id and folio of the pre-order. |
+| `preOrders[].orderNo`, `orderDate` | Order number and date in the Online Store, as they were sent. |
+| `preOrders[].customerCode`, `branchCode` | As they were sent. |
+| `preOrders[].deliveryMethod` | `PICKUP`, `PARCEL` or `FREIGHT`. |
+| `preOrders[].status` | `PENDING` (waiting for a salesperson), `TAKEN`, `CONVERTED` (it became a quotation) or `CANCELLED`. |
+| `preOrders[].cancelledAt`, `cancelReason` | When and why it was cancelled in Bamboo. `null` if it was not. |
+| `preOrders[].fulfillmentStage` | Summary of the whole order: the **least advanced** stage among the warehouses of its quotations (the order is complete when it says `COLLECTED`). `null` while it has no quotation. `CANCELLED` when the pre-order or all its quotations were cancelled. |
+| `preOrders[].lastActivityAt` | Latest activity Bamboo recorded for the pre-order. |
+
+#### Quotations
+
+| Field | Description |
+| --- | --- |
+| `quotations[].quotationFolio` | Folio of the quotation in Bamboo (e.g. `2612-00370`). |
+| `quotations[].city` | City it was split for (`CDMX`, `GDL`, `MTY`...). `null` when the pre-order became a single quotation. |
+| `quotations[].status` | `PENDING_PAYMENT_VALIDATION` (Finance has not validated the payment; no warehouse is working on it yet), `PAYMENT_VALIDATED` (sent to the warehouses) or `CANCELLED`. Any other status comes as `OTHER`. |
+| `quotations[].statusRaw` | Bamboo status name, in Spanish, as the ERP shows it. |
+| `quotations[].lastActivityAt` | Latest activity of this quotation. |
+
+#### Warehouses
+
+One per warehouse that supplies the quotation. Before the payment is validated a quotation usually has no warehouses yet.
+
+| Field | Description |
+| --- | --- |
+| `warehouses[].warehouseCode`, `warehouseName` | Warehouse (same code as in Kingdee). |
+| `warehouses[].stage` | Fulfillment stage of this warehouse (table below). |
+| `warehouses[].statusId`, `statusRaw` | Bamboo status of this warehouse, in Spanish, as the ERP shows it. Use them when `stage` is `OTHER`. |
+| `warehouses[].assignedAt` | When the warehouse got the order. |
+| `warehouses[].pickingStartedAt`, `pickedAt` | Picking started and finished. |
+| `warehouses[].securityCheckedAt` | End of the security check after picking. |
+| `warehouses[].packingStartedAt`, `packedAt` | Packing started and finished. |
+| `warehouses[].boxes` | Boxes packed, when recorded. |
+| `warehouses[].items[]` | `sku` and `quantity` this warehouse supplies. |
+
+Not every warehouse goes through every step (a pickup order is not packed, for example), so some dates stay `null`.
+
+| `stage` | Bamboo status (`statusRaw`) |
+| --- | --- |
+| `WAITING_PAYMENT_VALIDATION` | The quotation's payment is not validated yet |
+| `WAITING_PICKING` | Sin procesar, Pago Validado, Pago sin proceso, Surtido sin proceso |
+| `OUT_OF_STOCK` | Agotados, Por llegar, Agotados y por llegar |
+| `IN_PICKING` | Surtido en proceso, Resurtido |
+| `PICKED` | Surtido |
+| `IN_SECURITY_CHECK` | Validar..., Validar incidencia |
+| `SECURITY_CHECKED` | Validado por Seguridad |
+| `IN_PACKING` | Empacado... (in process) |
+| `PACKED` | Empacado Finalizado |
+| `IN_SHIPPING_LABEL` | Guia... (in process) |
+| `SHIPPING_LABEL_READY` | Guia Generada, Guia Pegada |
+| `READY_FOR_COLLECTION` | Pendientes Recolectar (freight, delivery, pickup or parcel) |
+| `NOT_SENT`, `SENT`, `RECEIVED` | Sin enviar, Enviado, Recibido |
+| `COLLECTED` | Recolectado, Recolectado Local |
+| `CANCELLED` | Cancelado |
+| `OTHER` | Any other status; read `statusRaw` |
+
+### Response
+
+```json
+{
+  "asOf": "2026-12-07T11:40:19.109-06:00",
+  "page": 1,
+  "pageSize": 100,
+  "totalRecords": 1,
+  "totalPages": 1,
+  "preOrders": [
+    {
+      "id": 938,
+      "folio": "CMX2A100000-00938",
+      "orderNo": "801010313-20261201001",
+      "orderDate": "2026-12-01T00:00:00",
+      "customerCode": "CMX2A100000",
+      "branchCode": "801010313",
+      "deliveryMethod": "PICKUP",
+      "status": "CONVERTED",
+      "createdAt": "2026-12-01T18:02:11.400",
+      "cancelledAt": null,
+      "cancelReason": null,
+      "fulfillmentStage": "COLLECTED",
+      "lastActivityAt": "2026-12-05T11:31:51.233",
+      "quotations": [
+        {
+          "quotationFolio": "2612-00370",
+          "city": "CDMX",
+          "status": "PAYMENT_VALIDATED",
+          "statusRaw": "Pago Validado",
+          "lastActivityAt": "2026-12-05T11:31:51.233",
+          "warehouses": [
+            {
+              "warehouseCode": "80103",
+              "warehouseName": "Cedis Pantaco 105",
+              "stage": "COLLECTED",
+              "statusId": 21,
+              "statusRaw": "Recolectado",
+              "assignedAt": "2026-12-02T14:01:29.123",
+              "pickingStartedAt": "2026-12-02T15:07:39.173",
+              "pickedAt": "2026-12-02T16:34:50.863",
+              "securityCheckedAt": null,
+              "packingStartedAt": null,
+              "packedAt": null,
+              "boxes": null,
+              "items": [
+                { "sku": "003471", "quantity": 15 },
+                { "sku": "003487", "quantity": 3 }
+              ]
+            }
+          ]
+        },
+        {
+          "quotationFolio": "2612-00371",
+          "city": "GDL",
+          "status": "PAYMENT_VALIDATED",
+          "statusRaw": "Pago Validado",
+          "lastActivityAt": "2026-12-04T12:32:07.703",
+          "warehouses": [
+            {
+              "warehouseCode": "80102",
+              "warehouseName": "Almacen Apodaca",
+              "stage": "COLLECTED",
+              "statusId": 21,
+              "statusRaw": "Recolectado",
+              "assignedAt": "2026-12-02T14:01:47.097",
+              "pickingStartedAt": "2026-12-02T15:22:08.850",
+              "pickedAt": "2026-12-02T15:37:37.237",
+              "securityCheckedAt": "2026-12-02T15:40:15.800",
+              "packingStartedAt": null,
+              "packedAt": null,
+              "boxes": 45,
+              "items": [
+                { "sku": "001300", "quantity": 10 }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
 ## 7. Sales (English endpoint)
 
 Detailed query of the sales registered in BambooERP: header, customer, totals, invoicing, the line-by-line detail and the status of each warehouse.
