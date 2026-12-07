@@ -2931,7 +2931,7 @@ Pedidos que manda **el sistema de reabastecimiento de tiendas a Bamboo** ("Pesta
 :::warning Solo en pruebas
 Disponible solo en el servidor de pruebas (`http://pfconexionlinkbits.ddns.net:50780`) desde el 2026-12-02. En produccion estas rutas responden `404` hasta que se activen.
 
-Esta etapa **recibe, valida, guarda y contesta**. La revision de IT, la aprobacion de Defina y los callbacks llegan en la fase 2. Mientras tanto, todo pedido aceptado se queda en `pending_it_review` (o `cancelled`).
+Todo pedido aceptado entra en `pending_it_review`. Desde el 2026-12-07 IT de la region es el **unico** paso de aprobacion (Defina ya no aprueba): IT puede cambiar la cantidad y el CEDIS de cada renglon, y al aprobar se crean las solicitudes de surtido de cada CEDIS y se mandan a bodega. Los callbacks ya estan hechos pero apagados (esperan la llave y la URL del sistema de reabastecimiento).
 :::
 
 | Accion | Metodo | Ruta |
@@ -3003,7 +3003,7 @@ X-API-Key: {llave de escritura}
 
 #### Datos de la tienda (V1.3, opcionales)
 
-Desde el contrato V1.3 cada renglon puede traer una foto de la tienda **al momento del pedido**. Son solo de referencia: Bamboo se los muestra a IT y a Defina mientras revisan el pedido (7 columnas en la tabla de partidas y los 12 en el detalle de cada renglon) y no los usa en ningun calculo.
+Desde el contrato V1.3 cada renglon puede traer una foto de la tienda **al momento del pedido**. Son solo de referencia: Bamboo se los muestra a IT mientras revisa el pedido (7 columnas en la tabla de partidas y los 12 en el detalle de cada renglon) y no los usa en ningun calculo.
 
 ```json
 { "line_no": 1, "sku_id": "000449", "source_warehouse_code": "80103", "replenish_qty": 12, "carton_spec": 12,
@@ -3099,7 +3099,7 @@ X-API-Key: {llave de escritura}
   "data": { "order_no": "BH20261202-801010301-001", "status": "cancelled", "cancelled_at": "2026-12-02T10:05:00.123" } }
 ```
 
-- Solo antes de la aprobacion (`pending_it_review`, `pending_approval`, `rejected`). Se cancelan todas las solicitudes Bamboo del pedido.
+- Solo antes de la aprobacion (`pending_it_review`, `rejected`). Se cancelan todas las solicitudes Bamboo del pedido.
 - Cancelar dos veces devuelve el mismo exito.
 - `404` / `40401`: el `order_no` no existe. `409` / `40902`: ya hay una solicitud aprobada; pedirlo a IT de Bamboo.
 - No hay modificacion: se cancela y se manda otro pedido con `original_order_no`.
@@ -3143,14 +3143,16 @@ X-API-Key: {llave de escritura}
 
 | Campo | Significado |
 | --- | --- |
-| `rejected_step` | Quien lo rechazo: `it_review` (IT de la region) o `approval` (Defina). `null` si nunca se rechazo |
+| `rejected_step` | Quien lo rechazo: `it_review` (IT de la region; `approval` solo en pedidos que rechazo Defina antes del 2026-12-07). `null` si nunca se rechazo |
 | `rejected_at`, `reject_reason` | Cuando y por que se rechazo (en Bamboo el motivo es obligatorio) |
-| `bamboo_orders[].supply_order_no` | Folio de la solicitud de surtido del CEDIS (`BH…`), que se crea cuando aprueba Defina. `null` antes, o si el CEDIS no tiene nada que surtir |
+| `bamboo_orders[]` | Una por CEDIS. Si IT movio un renglon a un CEDIS que el pedido no tenia, Bamboo agrega aqui un `REAB-…` nuevo. Una solicitud cuyos renglones se movieron todos a otro CEDIS se queda con `lines` = `0` |
+| `bamboo_orders[].supply_order_no` | Folio de la solicitud de surtido del CEDIS (`BH…`), que se crea cuando aprueba IT. `null` antes, o si el CEDIS no tiene nada que surtir |
 | `bamboo_orders[].supply_status` | Mismos valores que el callback: `approved`, `picking`, `picked`, `shipped`, `received`, `cancelled` (`cancelled` tambien cuando el CEDIS no tenia disponible). `null` antes de aprobar |
-| `items[].reviewed_qty` | Cantidad despues de la revision: IT de la region y Defina pueden subirla, bajarla o dejarla en `0` (en multiplos de `carton_spec`, con motivo). Es igual a `replenish_qty` si nadie la cambio |
+| `items[].source_warehouse_code`, `items[].bamboo_order_no` | CEDIS que surte el renglon y su solicitud **despues** de la revision de IT (IT puede cambiar el CEDIS; ver 16.5) |
+| `items[].reviewed_qty` | Cantidad despues de la revision: IT de la region puede subirla, bajarla o dejarla en `0` (en multiplos de `carton_spec`, con motivo). Es igual a `replenish_qty` si nadie la cambio |
 | `items[].approved_qty` | Piezas que surte el CEDIS: `reviewed_qty` topado a su disponible neto, redondeado hacia abajo a `carton_spec`. `0` = no se surte. `null` antes de aprobar |
 
-La aprobacion de Defina sustituye la revision del CEDIS: la solicitud de surtido pasa directo a surtido.
+La aprobacion de IT sustituye la revision del CEDIS: la solicitud de surtido pasa directo a surtido.
 
 Las fechas de Bamboo van en hora local de Ciudad de Mexico sin offset. `order_no` desconocido: `404` / `40401`.
 
@@ -3177,11 +3179,11 @@ CEDIS: `80103` Pantaco 105, `80105` Vallejo, `80107` Montevideo, `101301` Peru, 
 La base de pruebas tiene un catalogo de productos mas viejo: algunos SKU nuevos (por ejemplo `004269`) responden `40001` en pruebas aunque existan en produccion.
 :::
 
-### 16.5 Estatus y callback (fase 2)
+### 16.5 Estatus y callback
 
-Estatus de un pedido y de cada solicitud Bamboo: `pending_it_review` → `pending_approval` → `approved` (o `rejected`, que regresa a IT de Bamboo) → `picking` → `picked` → `shipped` → `received`, o `cancelled`. Hoy solo se usan `pending_it_review` y `cancelled`.
+Estatus de un pedido y de cada solicitud Bamboo: `pending_it_review` → `approved` (o `rejected`) → `picking` → `picked` → `shipped` → `received`, o `cancelled`. `pending_approval` (Defina) ya no se usa desde el 2026-12-07.
 
-En la fase 2 Bamboo hara `POST` de un callback al sistema de reabastecimiento en cada cambio, **un callback por solicitud Bamboo** (por CEDIS), con `event_id` como llave de idempotencia:
+Bamboo hace `POST` de un callback al sistema de reabastecimiento en cada cambio, **un callback por solicitud Bamboo** (por CEDIS), con `event_id` como llave de idempotencia (apagado en pruebas hasta que el sistema de reabastecimiento de su llave y su URL):
 
 ```json
 {
@@ -3199,11 +3201,21 @@ En la fase 2 Bamboo hara `POST` de un callback al sistema de reabastecimiento en
   ],
   "change_log": [
     { "sku_id": "002873", "user": "Nombre Apellido", "at": "2026-12-04T11:02:00-06:00",
-      "qty_before": 48, "qty_after": 24, "reason": "Cobertura arriba de 30 dias" }
+      "qty_before": 48, "qty_after": 24,
+      "source_warehouse_before": null, "source_warehouse_after": null,
+      "reason": "Cobertura arriba de 30 dias" }
   ]
 }
 ```
 
-`change_log` trae cada cambio de cantidad que hizo IT o Defina en la revision (`qty_after` = `0` significa que ese SKU no se surte); `requested_qty` conserva la cantidad original.
+`change_log` trae cada cambio que hizo IT en la revision: de cantidad (`qty_after` = `0` significa que ese SKU no se surte) y de CEDIS (`source_warehouse_before` → `source_warehouse_after`; los dos en `null` si solo cambio la cantidad). `requested_qty` conserva la cantidad original.
 
-Las cantidades son acumuladas; `change_type` (`unchanged`, `modified`, `added`, `deleted`) compara lo aprobado contra lo pedido, por renglon.
+Las cantidades son acumuladas; `change_type` (`unchanged`, `modified`, `added`, `deleted`) compara lo aprobado contra lo pedido, por SKU de esa solicitud.
+
+**Cambio de CEDIS.** IT puede mover un renglon a cualquier almacen de Bamboo cuyo nombre diga "CEDIS" (por ejemplo `100702` Cedis Arcos o `80104` Cedis Ceylan), con motivo. El renglon sale de la solicitud del CEDIS que pidieron y pasa a la del CEDIS nuevo; si el pedido no tenia una para ese CEDIS, Bamboo la crea (un `REAB-…` nuevo que el sistema de reabastecimiento no recibio en la respuesta de 16.1). En los callbacks:
+
+- solicitud del CEDIS que pidieron: el SKU viene con su `requested_qty` y `approved_qty` = `0`, `change_type` = `deleted`;
+- solicitud del CEDIS nuevo: el SKU viene con `requested_qty` = `0` y lo aprobado, `change_type` = `added`;
+- el cambio sale en el `change_log` de las dos solicitudes.
+
+Un mismo SKU no puede ir dos veces en un CEDIS del mismo pedido; en ese caso IT cambia la cantidad del renglon que ya existe.

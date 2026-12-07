@@ -2954,7 +2954,7 @@ Orders sent **by the store-replenishment system to Bamboo** ("Tab 1" of the repl
 :::warning Test environment only
 Available only on the test server (`http://pfconexionlinkbits.ddns.net:50780`) since 2026-12-02. In production these routes answer `404` until they are enabled.
 
-This stage **receives, validates, stores and answers**. IT review, Defina approval and the callbacks come in phase 2. Until then every accepted order stays in `pending_it_review` (or `cancelled`).
+Every accepted order starts in `pending_it_review`. Since 2026-12-07 the regional IT is the **only** approval step (Defina no longer approves): IT can change the quantity and the CEDIS of each line, and approving creates the CEDIS supply orders and sends them to the warehouse. The callbacks are built but not switched on yet (they wait for the key and URL of the replenishment system).
 :::
 
 | Action | Method | Route |
@@ -3026,7 +3026,7 @@ X-API-Key: {write key}
 
 #### Reference data of the store (V1.3, optional)
 
-Since contract V1.3 each line may carry a snapshot of the store **at the moment of the order**. They are reference only: Bamboo shows them to IT and Defina while they review the order (7 columns in the lines table, all 12 in the detail of each line) and does not use them in any calculation.
+Since contract V1.3 each line may carry a snapshot of the store **at the moment of the order**. They are reference only: Bamboo shows them to IT while it reviews the order (7 columns in the lines table, all 12 in the detail of each line) and does not use them in any calculation.
 
 ```json
 { "line_no": 1, "sku_id": "000449", "source_warehouse_code": "80103", "replenish_qty": 12, "carton_spec": 12,
@@ -3122,7 +3122,7 @@ X-API-Key: {write key}
   "data": { "order_no": "BH20261202-801010301-001", "status": "cancelled", "cancelled_at": "2026-12-02T10:05:00.123" } }
 ```
 
-- Allowed only before approval (`pending_it_review`, `pending_approval`, `rejected`). Every Bamboo request of the order is cancelled.
+- Allowed only before approval (`pending_it_review`, `rejected`). Every Bamboo request of the order is cancelled.
 - Cancelling twice returns the same success.
 - `404` / `40401`: the `order_no` does not exist. `409` / `40902`: a request is already approved; ask Bamboo IT.
 - There is no modification: cancel and send a new order with `original_order_no`.
@@ -3166,14 +3166,16 @@ X-API-Key: {write key}
 
 | Field | Meaning |
 | --- | --- |
-| `rejected_step` | Who rejected it: `it_review` (regional IT) or `approval` (Defina). `null` if it was never rejected |
+| `rejected_step` | Who rejected it: `it_review` (regional IT; `approval` only in orders rejected by Defina before 2026-12-07). `null` if it was never rejected |
 | `rejected_at`, `reject_reason` | When and why it was rejected (the reason is required in Bamboo) |
-| `bamboo_orders[].supply_order_no` | Folio of the CEDIS supply order (`BH…`), created when Defina approves. `null` before that, or when the CEDIS has nothing to supply |
+| `bamboo_orders[]` | One per CEDIS. If IT moved a line to a CEDIS the order did not have, Bamboo adds a new `REAB-…` here. A request whose lines were all moved to another CEDIS stays with `lines` = `0` |
+| `bamboo_orders[].supply_order_no` | Folio of the CEDIS supply order (`BH…`), created when IT approves. `null` before that, or when the CEDIS has nothing to supply |
 | `bamboo_orders[].supply_status` | Same values as the callback: `approved`, `picking`, `picked`, `shipped`, `received`, `cancelled` (`cancelled` also when the CEDIS had nothing available). `null` before approval |
-| `items[].reviewed_qty` | Quantity after the review: regional IT and Defina can raise it, lower it or set it to `0` (in multiples of `carton_spec`, with a reason). Equals `replenish_qty` when nobody changed it |
+| `items[].source_warehouse_code`, `items[].bamboo_order_no` | CEDIS that supplies the line and its request **after** the IT review (IT can change the CEDIS; see 16.5) |
+| `items[].reviewed_qty` | Quantity after the review: regional IT can raise it, lower it or set it to `0` (in multiples of `carton_spec`, with a reason). Equals `replenish_qty` when nobody changed it |
 | `items[].approved_qty` | Pieces the CEDIS supplies: `reviewed_qty` capped to its net available, rounded down to `carton_spec`. `0` = not supplied. `null` before approval |
 
-The Defina approval replaces the CEDIS review: the supply order goes straight to picking.
+The IT approval replaces the CEDIS review: the supply order goes straight to picking.
 
 Bamboo dates are Mexico City local time without offset. Unknown `order_no`: `404` / `40401`.
 
@@ -3200,11 +3202,11 @@ CEDIS: `80103` Pantaco 105, `80105` Vallejo, `80107` Montevideo, `101301` Peru, 
 The test database has an older product catalog: some new SKUs (for example `004269`) answer `40001` in test although they exist in production.
 :::
 
-### 16.5 Status and callback (phase 2)
+### 16.5 Status and callback
 
-Statuses of an order and of each Bamboo request: `pending_it_review` → `pending_approval` → `approved` (or `rejected`, which goes back to Bamboo IT) → `picking` → `picked` → `shipped` → `received`, or `cancelled`. Today only `pending_it_review` and `cancelled` are used.
+Statuses of an order and of each Bamboo request: `pending_it_review` → `approved` (or `rejected`) → `picking` → `picked` → `shipped` → `received`, or `cancelled`. `pending_approval` (Defina) is no longer used since 2026-12-07.
 
-In phase 2 Bamboo will `POST` a callback to the replenishment system on every change, **one callback per Bamboo request** (per CEDIS), with `event_id` as idempotency key:
+Bamboo `POST`s a callback to the replenishment system on every change, **one callback per Bamboo request** (per CEDIS), with `event_id` as idempotency key (switched off in test until the replenishment system gives its key and URL):
 
 ```json
 {
@@ -3222,11 +3224,21 @@ In phase 2 Bamboo will `POST` a callback to the replenishment system on every ch
   ],
   "change_log": [
     { "sku_id": "002873", "user": "Nombre Apellido", "at": "2026-12-04T11:02:00-06:00",
-      "qty_before": 48, "qty_after": 24, "reason": "Cobertura arriba de 30 dias" }
+      "qty_before": 48, "qty_after": 24,
+      "source_warehouse_before": null, "source_warehouse_after": null,
+      "reason": "Cobertura arriba de 30 dias" }
   ]
 }
 ```
 
-`change_log` lists every quantity change made by IT or Defina during the review (`qty_after` = `0` means the SKU is not supplied); `requested_qty` keeps the original quantity.
+`change_log` lists every change made by IT during the review: quantity (`qty_after` = `0` means the SKU is not supplied) and CEDIS (`source_warehouse_before` → `source_warehouse_after`; both `null` when only the quantity changed). `requested_qty` keeps the original quantity.
 
-Quantities are cumulative; `change_type` (`unchanged`, `modified`, `added`, `deleted`) compares what was approved against what was requested, per line.
+Quantities are cumulative; `change_type` (`unchanged`, `modified`, `added`, `deleted`) compares what was approved against what was requested, per SKU of that request.
+
+**CEDIS change.** IT can move a line to any Bamboo warehouse whose name says "CEDIS" (for example `100702` Cedis Arcos or `80104` Cedis Ceylan), with a reason. The line leaves the request of the CEDIS that was asked and goes to the request of the new CEDIS; if the order had none for it, Bamboo creates it (a new `REAB-…` that the replenishment system did not receive in the answer of 16.1). In the callbacks:
+
+- request of the CEDIS that was asked: the SKU comes with its `requested_qty` and `approved_qty` = `0`, `change_type` = `deleted`;
+- request of the new CEDIS: the SKU comes with `requested_qty` = `0` and the approved quantity, `change_type` = `added`;
+- the change appears in the `change_log` of both requests.
+
+The same SKU cannot be twice in one CEDIS of the same order; IT changes the quantity of the existing line instead.
