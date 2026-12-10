@@ -221,7 +221,7 @@ POST http://pfconexionlinkbits.ddns.net:50780/api/PreOrdenes
 | `items[].unitPrice` | decimal | Yes | Cannot be negative. |
 | `branchCode` | string | Conditional | Branch of the order: `departments.code` (for example `801010306`, Sucursal Izazaga), without dots. Must exist. The pre-order and the quotation belong to that branch and its users see it. Required when `deliveryMethod` is `RECOLECCION` (unless `warehouseGroup` is sent, pickup at the warehouse) and when `pickupWarehouseCode` is sent. |
 | `deliveryMethod` | string | No | `RECOLECCION`, `PAQUETERIA` or `FLETERA`. See [Delivery, address and payment](#delivery-address-and-payment). |
-| `pickupWarehouseCode` | string | No | CEDIS where the customer picks up a branch order (for example `80105`). Only with `RECOLECCION` and `branchCode`. Valid values are in `cedis[]` of [6.5](#65-delivery-options). Without it, the customer picks up at the branch. |
+| `pickupWarehouseCode` | string | No | Warehouse where the customer picks up a branch order (for example `80105`, or `101301` Peru). Only with `RECOLECCION` and `branchCode`. Valid values are the warehouses that the ERP-MX quotation offers that branch for fulfillment: `cedis[]` of [6.5](#65-delivery-options) called with the same `branchCode`. Without it, the customer picks up at the branch. |
 | `sellerCode` | string | No | Salesperson of the order: their Kingdee seller code, the same one they have in ERP-MX (for example `SsalesCDMX-081_GW008002_6130535`). Send only the code, without the name. Must belong to an active user. The salesperson sees the pre-order in ERP-MX and the quotation is created under their name. Max 100 chars. |
 | `deliveryServiceId` | integer | Conditional | Parcel service. Required with `PAQUETERIA` and only allowed with it. |
 | `fleteraCode` | string | Conditional | Freight carrier code. Required with `FLETERA` and only allowed with it. Max 50 chars. |
@@ -347,7 +347,7 @@ If any of these rules is not met, the API returns `400` with a message:
 
 ```json
 { "message": "La paquetería 3 no está activa o no tiene cobertura en el C.P. 06000." }
-{ "message": "pickupWarehouseCode '100201' no es un CEDIS. Consulta GET /api/PreOrdenes/opciones-entrega." }
+{ "message": "pickupWarehouseCode '80104' no es un punto de recolección de la sucursal '801010306'. Consulta GET /api/PreOrdenes/opciones-entrega?branchCode=801010306." }
 { "message": "pickupWarehouseCode solo aplica cuando deliveryMethod es RECOLECCION." }
 { "message": "branchCode es obligatorio cuando se manda pickupWarehouseCode (sucursal que hace el pedido)." }
 { "message": "sellerCode 'X' no corresponde a ningún vendedor activo en ERP-MX." }
@@ -691,21 +691,23 @@ Returns what the customer can choose when the pre-order is shipped. It uses the 
 
 - `paqueterias[]`: active parcel services that cover the postal code. `id` is the value to send in `deliveryServiceId`.
 - `fleteras[]`: freight carriers. `code` is the value to send in `fleteraCode`.
-- `cedis[]`: CEDIS where a branch order can be picked up. `code` is the value to send in `pickupWarehouseCode`.
+- `cedis[]`: warehouses where a branch order can be picked up. They are the warehouses that the ERP-MX quotation offers for fulfillment (CEDIS and Peru `101301`), not only the ones with category CEDIS. With `branchCode`, the exact list for that branch, which may include its own warehouse. Without it, or if the branch has no linked warehouses, the warehouses shared by the branches. `code` is the value to send in `pickupWarehouseCode`.
 
 ```http
-GET http://pfconexionlinkbits.ddns.net:50780/api/PreOrdenes/opciones-entrega?postalCode={postalCode}
+GET http://pfconexionlinkbits.ddns.net:50780/api/PreOrdenes/opciones-entrega?postalCode={postalCode}&branchCode={branchCode}
 ```
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `postalCode` | string | No | Delivery postal code. If omitted, `paqueterias` comes back empty and only `fleteras` is returned. |
+| `branchCode` | string | No | Branch of the order (`departments.code`). Returns that branch's pickup warehouses in `cedis[]`. If it does not exist: 400 with `message`. |
 
 ### Response
 
 ```json
 {
   "postalCode": "06000",
+  "branchCode": "801010306",
   "paqueterias": [
     { "id": 4, "name": "Entrega a Domicilio" },
     { "id": 3, "name": "PAQUETEEXPRESS" }
@@ -714,7 +716,13 @@ GET http://pfconexionlinkbits.ddns.net:50780/api/PreOrdenes/opciones-entrega?pos
     { "code": "FLT-0001", "name": "FLETERA EJEMPLO" }
   ],
   "cedis": [
-    { "code": "80105", "name": "Cedis Vallejo" }
+    { "code": "101301", "name": "Peru" },
+    { "code": "80102", "name": "Almacen Apodaca" },
+    { "code": "80103", "name": "Cedis Pantaco 105" },
+    { "code": "80105", "name": "Cedis Vallejo" },
+    { "code": "80107", "name": "Cedis Montevideo" },
+    { "code": "80108", "name": "Almacen Gonzalez Gallo" },
+    { "code": "80111", "name": "Almacen San Martin" }
   ]
 }
 ```

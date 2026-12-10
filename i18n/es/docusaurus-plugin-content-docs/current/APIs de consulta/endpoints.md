@@ -221,7 +221,7 @@ POST https://orders-bamboonetapi.ddns.net/api/PreOrdenes
 | `items[].unitPrice` | decimal | Si | No puede ser negativo. |
 | `branchCode` | string | Condicional | Sucursal del pedido: `departments.code` (por ejemplo `801010306`, Sucursal Izazaga), sin puntos. Debe existir. La pre-orden y la cotizacion quedan en esa sucursal y la ven sus usuarios. Obligatorio cuando `deliveryMethod` es `RECOLECCION` (salvo que se mande `warehouseGroup`, recoleccion en bodega) y cuando se manda `pickupWarehouseCode`. |
 | `deliveryMethod` | string | No | `RECOLECCION`, `PAQUETERIA` o `FLETERA`. Ver [Entrega, domicilio y pago](#entrega-domicilio-y-pago). |
-| `pickupWarehouseCode` | string | No | CEDIS donde recoge el cliente un pedido de sucursal (por ejemplo `80105`). Solo con `RECOLECCION` y `branchCode`. Los valores validos estan en `cedis[]` de [6.5](#65-opciones-de-entrega). Si no viene, el cliente recoge en la sucursal. |
+| `pickupWarehouseCode` | string | No | Almacen donde recoge el cliente un pedido de sucursal (por ejemplo `80105`, o `101301` Peru). Solo con `RECOLECCION` y `branchCode`. Los valores validos son los almacenes que la cotizacion del ERP-MX le ofrece a esa sucursal para surtir: `cedis[]` de [6.5](#65-opciones-de-entrega) consultado con el mismo `branchCode`. Si no viene, el cliente recoge en la sucursal. |
 | `sellerCode` | string | No | Vendedor del pedido: su codigo de vendedor en Kingdee, el mismo que tiene en ERP-MX (por ejemplo `SsalesCDMX-081_GW008002_6130535`). Se manda solo el codigo, sin el nombre. Debe ser de un usuario activo. El vendedor ve la pre-orden en ERP-MX y la cotizacion queda a su nombre. Maximo 100 caracteres. |
 | `deliveryServiceId` | integer | Condicional | Servicio de paqueteria. Obligatorio con `PAQUETERIA` y solo se acepta con ella. |
 | `fleteraCode` | string | Condicional | Codigo de la fletera. Obligatorio con `FLETERA` y solo se acepta con ella. Max 50 caracteres. |
@@ -347,7 +347,7 @@ Si alguna de estas reglas no se cumple, la API regresa `400` con un mensaje:
 
 ```json
 { "message": "La paquetería 3 no está activa o no tiene cobertura en el C.P. 06000." }
-{ "message": "pickupWarehouseCode '100201' no es un CEDIS. Consulta GET /api/PreOrdenes/opciones-entrega." }
+{ "message": "pickupWarehouseCode '80104' no es un punto de recolección de la sucursal '801010306'. Consulta GET /api/PreOrdenes/opciones-entrega?branchCode=801010306." }
 { "message": "pickupWarehouseCode solo aplica cuando deliveryMethod es RECOLECCION." }
 { "message": "branchCode es obligatorio cuando se manda pickupWarehouseCode (sucursal que hace el pedido)." }
 { "message": "sellerCode 'X' no corresponde a ningún vendedor activo en ERP-MX." }
@@ -691,21 +691,23 @@ Regresa lo que el cliente puede elegir cuando la pre-orden se envia. Usa los mis
 
 - `paqueterias[]`: servicios de paqueteria activos que cubren el codigo postal. `id` es el valor que se manda en `deliveryServiceId`.
 - `fleteras[]`: fleteras. `code` es el valor que se manda en `fleteraCode`.
-- `cedis[]`: CEDIS donde se puede recoger un pedido de sucursal. `code` es el valor que se manda en `pickupWarehouseCode`.
+- `cedis[]`: almacenes donde se puede recoger un pedido de sucursal. Son los que la cotizacion del ERP-MX ofrece para surtir (los CEDIS y Peru `101301`), no solo los de categoria CEDIS. Con `branchCode`, la lista exacta de esa sucursal, que puede incluir su almacen propio. Sin el, o si la sucursal no tiene almacenes ligados, los almacenes que comparten las sucursales. `code` es el valor que se manda en `pickupWarehouseCode`.
 
 ```http
-GET https://orders-bamboonetapi.ddns.net/api/PreOrdenes/opciones-entrega?postalCode={postalCode}
+GET https://orders-bamboonetapi.ddns.net/api/PreOrdenes/opciones-entrega?postalCode={postalCode}&branchCode={branchCode}
 ```
 
 | Parametro | Tipo | Requerido | Descripcion |
 | --- | --- | --- | --- |
 | `postalCode` | string | No | Codigo postal de entrega. Si se omite, `paqueterias` regresa vacio y solo se regresan las `fleteras`. |
+| `branchCode` | string | No | Sucursal del pedido (`departments.code`). Regresa en `cedis[]` sus almacenes de recoleccion. Si no existe: 400 con `message`. |
 
 ### Respuesta
 
 ```json
 {
   "postalCode": "06000",
+  "branchCode": "801010306",
   "paqueterias": [
     { "id": 4, "name": "Entrega a Domicilio" },
     { "id": 3, "name": "PAQUETEEXPRESS" }
@@ -714,7 +716,13 @@ GET https://orders-bamboonetapi.ddns.net/api/PreOrdenes/opciones-entrega?postalC
     { "code": "FLT-0001", "name": "FLETERA EJEMPLO" }
   ],
   "cedis": [
-    { "code": "80105", "name": "Cedis Vallejo" }
+    { "code": "101301", "name": "Peru" },
+    { "code": "80102", "name": "Almacen Apodaca" },
+    { "code": "80103", "name": "Cedis Pantaco 105" },
+    { "code": "80105", "name": "Cedis Vallejo" },
+    { "code": "80107", "name": "Cedis Montevideo" },
+    { "code": "80108", "name": "Almacen Gonzalez Gallo" },
+    { "code": "80111", "name": "Almacen San Martin" }
   ]
 }
 ```
