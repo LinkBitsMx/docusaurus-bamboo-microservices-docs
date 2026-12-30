@@ -3122,6 +3122,139 @@ X-API-Key: {llave de lectura}
 
 ---
 
+### 15.4 Bloqueos de reabastecimiento por tienda
+
+Lo que cada tienda **no puede pedir, o solo puede pedir hasta un maximo al dia**, por tienda y SKU, tal como lo aplica Bamboo cuando una tienda pide un reabastecimiento. Reemplaza las listas en Excel: sincronizarlo cada 5–10 minutos. Los datos son en vivo (se leen en cada llamada).
+
+```http
+GET http://pfconexionlinkbits.ddns.net:50780/api/reab/blocks?storeCode=801010306&page=1&pageSize=200
+X-API-Key: {llave de lectura}
+```
+
+| Parametro | Tipo | Requerido | Descripcion |
+| --- | --- | --- | --- |
+| `storeCode` | string | No | Una tienda (`store_code` de la seccion 16.4, p. ej. `801010306`), o `*`. Sin el: todas las tiendas. Una tienda que no existe responde `400`. |
+| `skus` | string | No | SKUs separados por coma. Sin el: todos los SKU con alguna restriccion. |
+| `page` | int | No | Pagina, desde 1. Por omision 1. |
+| `pageSize` | int | No | Renglones por pagina. Por omision 200, hasta 2000. |
+
+```json
+{
+  "asOf": "2026-12-18T11:05:41.2-06:00",
+  "page": 1,
+  "pageSize": 200,
+  "totalRecords": 1868,
+  "totalPages": 10,
+  "items": [
+    {
+      "storeCode": "801010306",
+      "storeName": "Sucursal Izazaga",
+      "sku": "001774",
+      "productName": "TIRA LED T5050RGB08",
+      "blockMode": "NONE",
+      "maxPieces": 100,
+      "maxBoxes": 2,
+      "piecesPerBox": 50,
+      "maxRaw": "2箱",
+      "ruleText": "无封锁限制，可直接下单，每天最多2箱(100件)",
+      "ruleTextEs": "Sin bloqueo, hasta 2 cajas (100 piezas) al día.",
+      "sources": ["DAILY_MAX"]
+    },
+    {
+      "storeCode": "801010306",
+      "storeName": "Sucursal Izazaga",
+      "sku": "M00050",
+      "productName": "DISPENSADOR DE JABON, DM-08",
+      "blockMode": "ALWAYS",
+      "maxPieces": 0,
+      "maxBoxes": null,
+      "piecesPerBox": 8,
+      "maxRaw": "0",
+      "ruleText": "始终禁止下单",
+      "ruleTextEs": "Bloqueado siempre: no se puede pedir.",
+      "sources": ["DEFINITIVE", "CLEARANCE"]
+    }
+  ]
+}
+```
+
+| Campo | Descripcion |
+| --- | --- |
+| `storeCode` | Tienda del sistema de reabastecimiento, o `*`: las reglas de todas las tiendas, para una tienda que no esta en la tabla de tiendas. |
+| `blockMode` | `ALWAYS`: la tienda nunca lo puede pedir. `GE2`: lo puede pedir solo mientras su existencia **disponible** sea 0 o 1 pieza (con 2 o mas queda bloqueado), hasta `maxPieces` al dia. `NONE`: sin bloqueo, solo el maximo al dia. |
+| `maxPieces` | Lo mas que la tienda puede pedir del SKU **en un dia, sumando todas las solicitudes de ese dia** (no por pedido). `0` con `ALWAYS`. `null`: sin maximo al dia, o el maximo esta en cajas y el SKU no tiene piezas por caja en Bamboo (entonces Bamboo no lo topa). |
+| `maxBoxes` | Maximo al dia en cajas cuando se capturo en cajas; `null` si se capturo en piezas. |
+| `piecesPerBox` | Piezas por caja en Bamboo; `null` si no esta capturado. |
+| `maxRaw` | El maximo como se capturo: `2箱` (cajas), `5` (piezas) o `0`. |
+| `ruleText` / `ruleTextEs` | La regla en palabras, en chino y en espanol. |
+| `sources` | Listas de Bamboo donde esta el SKU: `DEFINITIVE` (bloqueado en todas las tiendas), `STORE_DEFINITIVE` (bloqueado en esta tienda), `CLEARANCE` (liquidacion en todas), `STORE_CLEARANCE` (liquidacion en esta tienda), `IN_STOCK` (con existencia no se pide) y `DAILY_MAX`. |
+
+Como convierte Bamboo sus listas en `blockMode` y `maxPieces`:
+
+| Lista de Bamboo | `blockMode` | `maxPieces` |
+| --- | --- | --- |
+| Bloqueo definitivo (todas las tiendas o solo esta) | `ALWAYS` | `0` |
+| Liquidacion (todas las tiendas o solo esta) o "con existencia no se pide" | `GE2` | Su maximo al dia; sin maximo, 3 cajas si el SKU tiene mas de 1 pieza por caja |
+| Solo maximo al dia | `NONE` | Su maximo al dia |
+
+- **Los renglones de una tienda estan completos**: ya incluyen las reglas de todas las tiendas. No sumar los renglones `*` a una tienda que tiene los suyos.
+- Una tienda + SKU que no sale no tiene restriccion.
+- El "disponible" de `GE2` es la existencia de la tienda menos lo que Bamboo ya le aparta (ventas en surtido), sumando la sucursal y su almacen; no es la existencia bruta.
+- Una regla capturada para un almacen de la tienda (piso o bodega) vale para toda la tienda.
+- Los CEDIS no tienen restricciones.
+
+---
+
+### 15.5 Reservas de clientes dentro de la existencia de la tienda
+
+Piezas que **Kingdee cuenta como existencia de una tienda pero que no están ahí físicamente**. Cuando un CEDIS surte el pedido de un cliente, al cerrar el surtido la mercancía pasa a la tienda solo en papel, y sale con el ticket de venta. Mientras tanto la tienda muestra existencia que no tiene. Hay que restar `reservedQty` de la existencia de la tienda antes de calcular los días de rotación y la cantidad sugerida.
+
+```http
+GET http://pfconexionlinkbits.ddns.net:50780/api/inventory/store-reservations?storeCodes=801010308&skus=000449
+X-API-Key: {llave de lectura}
+```
+
+| Parámetro | Tipo | Requerido | Descripción |
+| --- | --- | --- | --- |
+| `storeCodes` | string | No | Tiendas (`store_code` de la sección 16.4), separadas por coma. Sin él: todas. Una tienda desconocida responde `400`. |
+| `skus` | string | No | SKUs separados por coma (hasta 500). Sin él: todos los SKU con reservas. |
+
+```json
+{
+  "asOf": "2026-12-30T16:22:06.1411743-06:00",
+  "totalRecords": 1,
+  "items": [
+    {
+      "storeCode": "801010308",
+      "storeName": "Sucursal Ramon Corona",
+      "warehouseCode": "100801",
+      "warehouseName": "Sucursal Ramon Corona",
+      "sku": "000449",
+      "erpStock": 11017,
+      "reservedQty": 11000,
+      "stockWithoutReservations": 17
+    }
+  ]
+}
+```
+
+| Campo | Descripción |
+| --- | --- |
+| `asOf` | Momento en que se leyeron los datos (hora de la Ciudad de México). Se leen en vivo en cada llamada. |
+| `storeCode` | Tienda del sistema de reabastecimiento. |
+| `warehouseCode` | Almacén de la tienda que tiene la reserva en Kingdee. |
+| `erpStock` | Existencia de ese almacén según la copia de Kingdee en Bamboo, **con las reservas incluidas**. |
+| `reservedQty` | Piezas de pedidos de clientes que no están en la tienda. |
+| `stockWithoutReservations` | `erpStock − reservedQty`, nunca menor a 0. |
+
+- **Se resta del mismo almacén.** Las reservas entran al almacén de exhibición (p. ej. `100801`), que puede ser distinto del `warehouse_code` de la tienda en la sección 16.4 (p. ej. `100802`). Si suman los almacenes de la tienda, resten la suma de sus renglones; si solo leen `100802`, ahí no hay nada que restar.
+- Solo aparecen los pares con reservas; el que no aparece no tiene.
+- Una reserva sale de la lista cuando se genera el ticket, la mercancía regresa al CEDIS o el pedido se cancela.
+- Hay que leerla al mismo tiempo que la existencia. La copia de la existencia en Bamboo puede ir algunos minutos atrás, así que en una reserva nueva `reservedQty` puede ser mayor que `erpStock` por un momento.
+- No resten la sección 15.3 de la existencia de la tienda: eso es lo que tiene comprometido el **CEDIS**.
+
+---
+
 ## 16. Pedidos de reabastecimiento: escritura (endpoint en ingles)
 
 Pedidos que manda **el sistema de reabastecimiento de tiendas a Bamboo** ("Pestaña 1" de la propuesta de reabastecimiento V0.2, contrato V1.3). Bamboo los valida, los guarda y contesta.

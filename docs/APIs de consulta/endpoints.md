@@ -3141,6 +3141,139 @@ X-API-Key: {read key}
 
 ---
 
+### 15.4 Replenishment blocks per store
+
+What each store **cannot order, or can order only up to a daily maximum**, per store and SKU, as Bamboo applies it when a store asks for a replenishment. It replaces the manual Excel lists: sync it every 5–10 minutes. The data is live (read on every call).
+
+```http
+GET http://pfconexionlinkbits.ddns.net:50780/api/reab/blocks?storeCode=801010306&page=1&pageSize=200
+X-API-Key: {read key}
+```
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `storeCode` | string | No | One store (`store_code` of section 16.4, e.g. `801010306`), or `*`. Without it: every store. An unknown store answers `400`. |
+| `skus` | string | No | SKUs, comma separated. Without it: every SKU with a restriction. |
+| `page` | int | No | Page, from 1. Default 1. |
+| `pageSize` | int | No | Rows per page. Default 200, up to 2000. |
+
+```json
+{
+  "asOf": "2026-12-18T11:05:41.2-06:00",
+  "page": 1,
+  "pageSize": 200,
+  "totalRecords": 1868,
+  "totalPages": 10,
+  "items": [
+    {
+      "storeCode": "801010306",
+      "storeName": "Sucursal Izazaga",
+      "sku": "001774",
+      "productName": "TIRA LED T5050RGB08",
+      "blockMode": "NONE",
+      "maxPieces": 100,
+      "maxBoxes": 2,
+      "piecesPerBox": 50,
+      "maxRaw": "2箱",
+      "ruleText": "无封锁限制，可直接下单，每天最多2箱(100件)",
+      "ruleTextEs": "Sin bloqueo, hasta 2 cajas (100 piezas) al día.",
+      "sources": ["DAILY_MAX"]
+    },
+    {
+      "storeCode": "801010306",
+      "storeName": "Sucursal Izazaga",
+      "sku": "M00050",
+      "productName": "DISPENSADOR DE JABON, DM-08",
+      "blockMode": "ALWAYS",
+      "maxPieces": 0,
+      "maxBoxes": null,
+      "piecesPerBox": 8,
+      "maxRaw": "0",
+      "ruleText": "始终禁止下单",
+      "ruleTextEs": "Bloqueado siempre: no se puede pedir.",
+      "sources": ["DEFINITIVE", "CLEARANCE"]
+    }
+  ]
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `storeCode` | Store of the replenishment system, or `*`: the rules for every store, for a store that is not in the store table. |
+| `blockMode` | `ALWAYS`: the store can never order it. `GE2`: it can order it only while its **available** stock is 0 or 1 piece (2 or more = blocked), up to `maxPieces` a day. `NONE`: no block, only the daily maximum. |
+| `maxPieces` | Most pieces the store can order of the SKU **in one day, adding up every request of that day** (not per order). `0` with `ALWAYS`. `null`: no daily maximum, or the maximum is in boxes and the SKU has no pieces per box in Bamboo (Bamboo does not cap it then). |
+| `maxBoxes` | Daily maximum in boxes when it was set in boxes; `null` if it was set in pieces. |
+| `piecesPerBox` | Pieces per box in Bamboo; `null` if it is not captured. |
+| `maxRaw` | The maximum as it was set: `2箱` (boxes), `5` (pieces) or `0`. |
+| `ruleText` / `ruleTextEs` | The rule in words, in Chinese and in Spanish. |
+| `sources` | Bamboo lists the SKU is in: `DEFINITIVE` (blocked in every store), `STORE_DEFINITIVE` (blocked in this store), `CLEARANCE` (clearance in every store), `STORE_CLEARANCE` (clearance in this store), `IN_STOCK` (not ordered while the store has stock) and `DAILY_MAX`. |
+
+How Bamboo turns its lists into `blockMode` and `maxPieces`:
+
+| Bamboo list | `blockMode` | `maxPieces` |
+| --- | --- | --- |
+| Definitive block (every store, or only this store) | `ALWAYS` | `0` |
+| Clearance (every store, or only this store) or "not ordered with stock" | `GE2` | Its daily maximum; without one, 3 boxes if the SKU has more than 1 piece per box |
+| Only a daily maximum | `NONE` | Its daily maximum |
+
+- **The rows of a store are complete**: they already include the rules for every store. Do not add the `*` rows to a store that has its own rows.
+- A store + SKU that is not listed has no restriction.
+- "Available" in `GE2` is the store's stock minus what Bamboo already holds for it (sales being picked), counting its store and its warehouse together; it is not the gross stock.
+- A rule set for one warehouse of a store (shop or back warehouse) applies to the whole store.
+- CEDIS have no restrictions.
+
+---
+
+### 15.5 Customer reservations inside the stock of a store
+
+Pieces that **Kingdee counts as stock of a store but are not physically there**. When a customer order is supplied by a CEDIS, closing the picking moves the goods to the store on paper, and the sale ticket takes them out. In between, the store shows stock it does not have. Subtract `reservedQty` from the stock of the store before calculating days of rotation and the suggested quantity.
+
+```http
+GET http://pfconexionlinkbits.ddns.net:50780/api/inventory/store-reservations?storeCodes=801010308&skus=000449
+X-API-Key: {read key}
+```
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `storeCodes` | string | No | Stores (`store_code` of section 16.4), comma separated. Without it: every store. An unknown store answers `400`. |
+| `skus` | string | No | SKUs, comma separated (up to 500). Without it: every SKU with reservations. |
+
+```json
+{
+  "asOf": "2026-12-30T16:22:06.1411743-06:00",
+  "totalRecords": 1,
+  "items": [
+    {
+      "storeCode": "801010308",
+      "storeName": "Sucursal Ramon Corona",
+      "warehouseCode": "100801",
+      "warehouseName": "Sucursal Ramon Corona",
+      "sku": "000449",
+      "erpStock": 11017,
+      "reservedQty": 11000,
+      "stockWithoutReservations": 17
+    }
+  ]
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `asOf` | Moment the data was read (Mexico City time). The data is live: it is read on every call. |
+| `storeCode` | Store of the replenishment system. |
+| `warehouseCode` | Warehouse of the store that holds the reservation in Kingdee. |
+| `erpStock` | Stock of that warehouse according to Bamboo's copy of Kingdee, **reservations included**. |
+| `reservedQty` | Pieces of customer orders that are not in the store. |
+| `stockWithoutReservations` | `erpStock − reservedQty`, never below 0. |
+
+- **Subtract it from the same warehouse.** Reservations enter the shop warehouse (e.g. `100801`), which can be different from the `warehouse_code` of the store in section 16.4 (e.g. `100802`). If you add up the warehouses of a store, subtract the sum of its rows; if you only read `100802`, there is nothing to subtract there.
+- Only pairs with reservations are listed; a pair that is not listed has none.
+- A reservation leaves the list when its sale ticket is issued, the goods return to the CEDIS or the order is cancelled.
+- Read it at the same moment as the stock. Bamboo's copy of the stock can be some minutes behind, so for a new reservation `reservedQty` can be greater than `erpStock` for a short time.
+- Do not subtract section 15.3 from the stock of a store: that is what the **CEDIS** has committed.
+
+---
+
 ## 16. Replenishment orders: write (English endpoint)
 
 Orders sent **by the store-replenishment system to Bamboo** ("Tab 1" of the replenishment proposal V0.2, contract V1.3). Bamboo validates them, stores them and answers.
