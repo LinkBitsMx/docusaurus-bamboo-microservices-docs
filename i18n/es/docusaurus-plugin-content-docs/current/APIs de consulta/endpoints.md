@@ -3217,7 +3217,7 @@ X-API-Key: {llave de lectura}
 | Parámetro | Tipo | Requerido | Descripción |
 | --- | --- | --- | --- |
 | `storeCodes` | string | No | Tiendas (`store_code` de la sección 16.4), separadas por coma. Sin él: todas. Una tienda desconocida responde `400`. |
-| `skus` | string | No | SKUs separados por coma (hasta 500). Sin él: todos los SKU con reservas. |
+| `skus` | string | No | SKUs separados por coma (hasta 500). Sin él: todos los SKU con reservas o pedidos por surtir. |
 
 ```json
 {
@@ -3232,7 +3232,8 @@ X-API-Key: {llave de lectura}
       "sku": "000449",
       "erpStock": 11017,
       "reservedQty": 11000,
-      "stockWithoutReservations": 17
+      "stockWithoutReservations": 17,
+      "pendingOrdersQty": 0
     }
   ]
 }
@@ -3246,9 +3247,12 @@ X-API-Key: {llave de lectura}
 | `erpStock` | Existencia de ese almacén según la copia de Kingdee en Bamboo, **con las reservas incluidas**. |
 | `reservedQty` | Piezas de pedidos de clientes que no están en la tienda. |
 | `stockWithoutReservations` | `erpStock − reservedQty`, nunca menor a 0. |
+| `pendingOrdersQty` | Piezas de pedidos de clientes, con el pago validado o pendiente de validar, que el CEDIS no ha terminado de surtir. **No están en `erpStock`: no se restan.** Las cotizaciones sin pagar no se incluyen. |
 
 - **Se resta del mismo almacén.** Las reservas entran al almacén de exhibición (p. ej. `100801`), que puede ser distinto del `warehouse_code` de la tienda en la sección 16.4 (p. ej. `100802`). Si suman los almacenes de la tienda, resten la suma de sus renglones; si solo leen `100802`, ahí no hay nada que restar.
-- Solo aparecen los pares con reservas; el que no aparece no tiene.
+- Un pedido pasa por los dos campos, nunca al mismo tiempo: está en `pendingOrdersQty` hasta que el CEDIS termina de surtirlo y entonces pasa a `reservedQty`. Si lo surten varios CEDIS, cada parte pasa por separado.
+- `pendingOrdersQty` se reporta en el almacén de exhibición de la tienda que vendió, que es a donde va a entrar la mercancía. No cuenta lo que la tienda toma de su propia existencia. Solo se consideran pedidos de los últimos 120 días.
+- Solo aparecen los pares con reservas o pedidos por surtir; el que no aparece no tiene. `reservedQty` puede venir en 0 cuando solo hay pedidos por surtir.
 - Una reserva sale de la lista cuando se genera el ticket, la mercancía regresa al CEDIS o el pedido se cancela.
 - Hay que leerla al mismo tiempo que la existencia. La copia de la existencia en Bamboo puede ir algunos minutos atrás, así que en una reserva nueva `reservedQty` puede ser mayor que `erpStock` por un momento.
 - No resten la sección 15.3 de la existencia de la tienda: eso es lo que tiene comprometido el **CEDIS**.

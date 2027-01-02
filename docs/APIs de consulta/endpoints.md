@@ -3236,7 +3236,7 @@ X-API-Key: {read key}
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `storeCodes` | string | No | Stores (`store_code` of section 16.4), comma separated. Without it: every store. An unknown store answers `400`. |
-| `skus` | string | No | SKUs, comma separated (up to 500). Without it: every SKU with reservations. |
+| `skus` | string | No | SKUs, comma separated (up to 500). Without it: every SKU with reservations or pending orders. |
 
 ```json
 {
@@ -3251,7 +3251,8 @@ X-API-Key: {read key}
       "sku": "000449",
       "erpStock": 11017,
       "reservedQty": 11000,
-      "stockWithoutReservations": 17
+      "stockWithoutReservations": 17,
+      "pendingOrdersQty": 0
     }
   ]
 }
@@ -3265,9 +3266,12 @@ X-API-Key: {read key}
 | `erpStock` | Stock of that warehouse according to Bamboo's copy of Kingdee, **reservations included**. |
 | `reservedQty` | Pieces of customer orders that are not in the store. |
 | `stockWithoutReservations` | `erpStock − reservedQty`, never below 0. |
+| `pendingOrdersQty` | Pieces of customer orders, with the payment validated or waiting for validation, that the CEDIS has not finished picking. **They are not in `erpStock`: do not subtract them.** Unpaid quotations are not included. |
 
 - **Subtract it from the same warehouse.** Reservations enter the shop warehouse (e.g. `100801`), which can be different from the `warehouse_code` of the store in section 16.4 (e.g. `100802`). If you add up the warehouses of a store, subtract the sum of its rows; if you only read `100802`, there is nothing to subtract there.
-- Only pairs with reservations are listed; a pair that is not listed has none.
+- An order goes through both fields, never at the same time: it is in `pendingOrdersQty` until the CEDIS finishes picking it, then it moves to `reservedQty`. If several CEDIS supply the order, each part moves on its own.
+- `pendingOrdersQty` is reported in the shop warehouse of the store that sold, where the goods will enter. Goods that the store takes from its own stock are not counted. Only orders of the last 120 days are considered.
+- Only pairs with reservations or pending orders are listed; a pair that is not listed has none. `reservedQty` can be 0 when there are only pending orders.
 - A reservation leaves the list when its sale ticket is issued, the goods return to the CEDIS or the order is cancelled.
 - Read it at the same moment as the stock. Bamboo's copy of the stock can be some minutes behind, so for a new reservation `reservedQty` can be greater than `erpStock` for a short time.
 - Do not subtract section 15.3 from the stock of a store: that is what the **CEDIS** has committed.
